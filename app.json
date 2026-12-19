@@ -1,14 +1,14 @@
 {
   "expo": {
-    "name": "Budget",
-    "slug": "weekly-budget",
+    "name": "Spendy",
+    "slug": "spendy",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
-    "scheme": "weeklybudget",
+    "scheme": "spendy",
     "userInterfaceStyle": "automatic",
     "ios": {
-      "bundleIdentifier": "com.liban.weeklybudget",
+      "bundleIdentifier": "com.libanam.spendy",
       "supportsTablet": false,
       "usesAppleSignIn": true,
       "infoPlist": {

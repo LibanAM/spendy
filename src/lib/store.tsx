@@ -13,7 +13,7 @@ import { SAMPLE_ACCOUNTS, buildSampleTransactions } from './sample-data';
 import { supabase } from './supabase';
 import type { Account, Category, DataSource, Rule, Settings, Transaction } from './types';
 
-const LOCAL_KEY = 'budget-app/local-v1';
+const LOCAL_KEY = 'spendy/local-v1';
 const DEFAULT_SETTINGS: Settings = { warn_at: 0.8, notify_warning: true, notify_over: true };
 
 interface LocalState {

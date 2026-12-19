@@ -1,4 +1,4 @@
-project_id = "budget-app"
+project_id = "spendy"
 
 [functions.sync]
 verify_jwt = false # checked inside: cron secret or the owner's token

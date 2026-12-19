@@ -1,4 +1,4 @@
-# Budget (working name)
+# Spendy
 
 An iPhone budgeting app for one person: it pulls transactions from your UK
 banks (Lloyds, Monzo, Revolut, Amex) through **Endute Connect**, sorts them into
@@ -50,7 +50,7 @@ Developer membership.
 ### 1. Run it on your iPhone with sample data (about 15 minutes)
 
 ```powershell
-cd budget-app
+cd spendy
 npm install
 npx expo start
 ```
@@ -70,8 +70,8 @@ When the build finishes, open its link on your iPhone to install it, then run
 `npx expo start` and scan the QR code. Changes you save on the PC appear on the
 phone straight away.
 
-If the bundle ID `com.liban.weeklybudget` in `app.json` is taken, change it to
-anything unique, such as `com.<yourname>.budget`.
+If the bundle ID `com.libanam.spendy` in `app.json` is taken, change it to
+anything unique, such as `com.<yourname>.spendy`.
 
 ### 2. Prove the bank link (Endute)
 
@@ -98,7 +98,7 @@ supabase functions deploy endute-webhook --no-verify-jwt
 Then in the Supabase dashboard:
 
 - **Authentication → Providers → Apple**: turn it on and add your bundle ID
-  (`com.liban.weeklybudget`) as a client ID.
+  (`com.libanam.spendy`) as a client ID.
 - **Project Settings → Vault**: add `project_url` (`https://<ref>.supabase.co`)
   and `sync_secret` (the same text as `SYNC_SECRET`). The 4-hourly job reads these.
 - Copy `.env.example` to `.env` and fill in the project URL and **anon** key

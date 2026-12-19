@@ -50,7 +50,7 @@ export function CloudLoader({ ready, onDone }: { ready: boolean; onDone: () => v
       <Pressable
         style={[StyleSheet.absoluteFill, { backgroundColor: c.skyBottom, experimental_backgroundImage: `linear-gradient(180deg, ${c.skyTop}, ${c.skyBottom})` }]}
         onPress={() => ready && onDone()}
-        accessibilityLabel="Loading your week. Tap to skip when ready.">
+        accessibilityLabel="Spendy is loading your week. Tap to skip when ready.">
         <Cloud colour={c.cloud} top={height * 0.12} size={1.1} duration={26000} delay={0} width={width} still={reduce} />
         <Cloud colour={c.cloud} top={height * 0.24} size={0.7} duration={34000} delay={-12000} width={width} still={reduce} />
         <Cloud colour={c.cloud} top={height * 0.62} size={0.9} duration={30000} delay={-6000} width={width} still={reduce} />
@@ -65,7 +65,8 @@ export function CloudLoader({ ready, onDone }: { ready: boolean; onDone: () => v
           <View style={[styles.icon, { backgroundColor: c.accent, shadowColor: c.accent }]}>
             <Text style={styles.iconText}>£</Text>
           </View>
-          <Text style={[styles.title, { color: c.text }]}>Getting your week ready</Text>
+          <Text style={[styles.brand, { color: c.text }]}>Spendy</Text>
+          <Text style={[styles.title, { color: c.textMuted }]}>Getting your week ready</Text>
           <View style={[styles.track, { backgroundColor: c.track }]}>
             <Animated.View style={[styles.fill, { backgroundColor: c.accent }, barStyle]} />
           </View>
@@ -144,7 +145,8 @@ const styles = StyleSheet.create({
     shadowOpacity: 0.35, shadowRadius: 24, shadowOffset: { width: 0, height: 10 },
   },
   iconText: { color: '#FFFFFF', fontSize: 52, fontFamily: Fonts.numBold, marginTop: -4 },
-  title: { fontFamily: Fonts.semibold, fontSize: 17 },
+  brand: { fontFamily: Fonts.numBold, fontSize: 30, marginBottom: -14 },
+  title: { fontFamily: Fonts.medium, fontSize: 16 },
   track: { width: 180, height: 6, borderRadius: Radius.pill, overflow: 'hidden' },
   fill: { height: '100%', borderRadius: Radius.pill },
 });
