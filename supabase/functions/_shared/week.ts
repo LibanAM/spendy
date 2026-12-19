@@ -1,0 +1,58 @@
+// Week helpers. A budgeting week runs Monday to Sunday, in UK local dates.
+// Dates are handled as 'YYYY-MM-DD' strings so time zones never shift a
+// transaction into the wrong week.
+
+export type ISODate = string; // 'YYYY-MM-DD'
+
+function toUTC(d: ISODate): Date {
+  const [y, m, day] = d.split('-').map(Number);
+  return new Date(Date.UTC(y, m - 1, day));
+}
+
+function fromUTC(d: Date): ISODate {
+  return d.toISOString().slice(0, 10);
+}
+
+export function addDays(d: ISODate, days: number): ISODate {
+  const x = toUTC(d);
+  x.setUTCDate(x.getUTCDate() + days);
+  return fromUTC(x);
+}
+
+export function addMonths(d: ISODate, months: number): ISODate {
+  const x = toUTC(d);
+  x.setUTCMonth(x.getUTCMonth() + months);
+  return fromUTC(x);
+}
+
+/** Monday of the week containing `d`. */
+export function weekStart(d: ISODate): ISODate {
+  const x = toUTC(d);
+  const dow = (x.getUTCDay() + 6) % 7; // Mon=0 … Sun=6
+  x.setUTCDate(x.getUTCDate() - dow);
+  return fromUTC(x);
+}
+
+export function weekEnd(start: ISODate): ISODate {
+  return addDays(start, 6);
+}
+
+export function inRange(d: ISODate, from: ISODate, to: ISODate): boolean {
+  return d >= from && d <= to;
+}
+
+/** Today's date in London, as 'YYYY-MM-DD'. */
+export function todayLondon(now: Date = new Date()): ISODate {
+  const parts = new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Europe/London',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).formatToParts(now);
+  const get = (t: string) => parts.find((p) => p.type === t)!.value;
+  return `${get('year')}-${get('month')}-${get('day')}`;
+}
+
+export function daysBetween(a: ISODate, b: ISODate): number {
+  return Math.round((toUTC(b).getTime() - toUTC(a).getTime()) / 86_400_000);
+}

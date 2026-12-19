@@ -1,0 +1,336 @@
+// App state. Two modes:
+//  - 'sample': made-up data, edits saved on the phone. Used until the
+//    backend is set up and you've signed in.
+//  - 'live': reads and writes your Supabase backend, which syncs Endute.
+
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+
+import { ruleKeyFor } from '@shared/categorise';
+
+import { DEFAULT_CATEGORIES, slugify } from './categories';
+import { SAMPLE_ACCOUNTS, buildSampleTransactions } from './sample-data';
+import { supabase } from './supabase';
+import type { Account, Category, DataSource, Rule, Settings, Transaction } from './types';
+
+const LOCAL_KEY = 'budget-app/local-v1';
+const DEFAULT_SETTINGS: Settings = { warn_at: 0.8, notify_warning: true, notify_over: true };
+
+interface LocalState {
+  categories: Category[];
+  rules: Rule[];
+  settings: Settings;
+  overrides: Record<string, { category_id?: string; is_transfer?: boolean }>;
+}
+
+interface Store {
+  ready: boolean;
+  source: DataSource;
+  userId: string | null;
+  categories: Category[];
+  transactions: Transaction[];
+  accounts: Account[];
+  rules: Rule[];
+  settings: Settings;
+  lastSync: string | null;
+  syncing: boolean;
+  error: string | null;
+  setBudget(categoryId: string, amount: number | null): Promise<void>;
+  addCategory(input: { name: string; emoji: string; color: string; weekly_budget: number | null }): Promise<Category>;
+  updateCategory(id: string, patch: Partial<Pick<Category, 'name' | 'emoji' | 'color' | 'spread_monthly'>>): Promise<void>;
+  deleteCategory(id: string): Promise<void>;
+  recategorise(txnId: string, categoryId: string, remember: boolean): Promise<void>;
+  setTransfer(txnId: string, isTransfer: boolean): Promise<void>;
+  updateSettings(patch: Partial<Settings>): Promise<void>;
+  syncNow(): Promise<void>;
+  refresh(): Promise<void>;
+}
+
+const Ctx = createContext<Store | null>(null);
+
+export function useStore(): Store {
+  const s = useContext(Ctx);
+  if (!s) throw new Error('useStore outside StoreProvider');
+  return s;
+}
+
+export function StoreProvider({ children }: { children: ReactNode }) {
+  const [ready, setReady] = useState(false);
+  const [userId, setUserId] = useState<string | null>(null);
+  const [categories, setCategories] = useState<Category[]>(DEFAULT_CATEGORIES);
+  const [transactions, setTransactions] = useState<Transaction[]>([]);
+  const [accounts, setAccounts] = useState<Account[]>([]);
+  const [rules, setRules] = useState<Rule[]>([]);
+  const [settings, setSettings] = useState<Settings>(DEFAULT_SETTINGS);
+  const [lastSync, setLastSync] = useState<string | null>(null);
+  const [syncing, setSyncing] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [authChecked, setAuthChecked] = useState(!supabase);
+  const local = useRef<LocalState>({ categories: DEFAULT_CATEGORIES, rules: [], settings: DEFAULT_SETTINGS, overrides: {} });
+
+  const source: DataSource = supabase && userId ? 'live' : 'sample';
+
+  // ---------- loading ----------
+
+  const loadSample = useCallback(async () => {
+    const raw = await AsyncStorage.getItem(LOCAL_KEY);
+    if (raw) local.current = { ...local.current, ...JSON.parse(raw) };
+    const l = local.current;
+    const txns = buildSampleTransactions().map((t) => ({ ...t, ...l.overrides[t.id] }));
+    setCategories(l.categories);
+    setRules(l.rules);
+    setSettings(l.settings);
+    setAccounts(SAMPLE_ACCOUNTS);
+    setTransactions(txns);
+    setLastSync(null);
+  }, []);
+
+  const loadLive = useCallback(async () => {
+    if (!supabase) return;
+    const since = new Date(Date.now() - 1000 * 60 * 60 * 24 * 7 * 9).toISOString().slice(0, 10);
+    const [c, t, a, r, s, run] = await Promise.all([
+      supabase.from('categories').select('*').order('sort'),
+      supabase
+        .from('transactions')
+        .select('id, account_id, booking_date, amount, description, counterparty, merchant_name, category_id, is_transfer, pending, brand_domain')
+        .gte('booking_date', since)
+        .order('booking_date', { ascending: false })
+        .limit(5000),
+      supabase.from('accounts').select('*'),
+      supabase.from('rules').select('id, match, category_id'),
+      supabase.from('settings').select('*').maybeSingle(),
+      supabase.from('accounts').select('last_synced_at').order('last_synced_at', { ascending: false }).limit(1).maybeSingle(),
+    ]);
+    const err = c.error ?? t.error ?? a.error ?? r.error ?? s.error;
+    if (err) throw new Error(err.message);
+    setCategories((c.data ?? []).map((x) => ({ ...x, weekly_budget: x.weekly_budget == null ? null : Number(x.weekly_budget) })));
+    setTransactions(
+      (t.data ?? []).map((x) => ({
+        id: x.id,
+        account_id: x.account_id,
+        booking_date: x.booking_date,
+        amount: Number(x.amount),
+        description: x.description,
+        merchant: x.merchant_name || x.counterparty || tidy(x.description),
+        category_id: x.category_id,
+        is_transfer: x.is_transfer,
+        pending: x.pending,
+        brand_domain: x.brand_domain,
+      })),
+    );
+    setAccounts((a.data ?? []).map((x) => ({ ...x, balance: x.balance == null ? null : Number(x.balance) })));
+    setRules(r.data ?? []);
+    if (s.data) setSettings({ warn_at: Number(s.data.warn_at), notify_warning: s.data.notify_warning, notify_over: s.data.notify_over });
+    setLastSync(run.data?.last_synced_at ?? null);
+  }, []);
+
+  const refresh = useCallback(async () => {
+    try {
+      if (supabase && userId) await loadLive();
+      else await loadSample();
+      setError(null);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    }
+  }, [userId, loadLive, loadSample]);
+
+  useEffect(() => {
+    if (!supabase) return;
+    supabase.auth
+      .getSession()
+      .then(({ data }) => setUserId(data.session?.user.id ?? null))
+      .finally(() => setAuthChecked(true));
+    const { data: sub } = supabase.auth.onAuthStateChange((_e, session) => setUserId(session?.user.id ?? null));
+    return () => sub.subscription.unsubscribe();
+  }, []);
+
+  // First load waits for the saved sign-in, so live users never see sample data flash.
+  useEffect(() => {
+    if (!authChecked) return;
+    let cancelled = false;
+    (async () => {
+      await refresh();
+      if (!cancelled) setReady(true);
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [authChecked, refresh]);
+
+  // ---------- writes ----------
+
+  const saveLocal = useCallback(async (patch: Partial<LocalState>) => {
+    local.current = { ...local.current, ...patch };
+    await AsyncStorage.setItem(LOCAL_KEY, JSON.stringify(local.current));
+  }, []);
+
+  const live = source === 'live' ? supabase : null;
+
+  const setBudget = useCallback<Store['setBudget']>(
+    async (categoryId, amount) => {
+      const next = categories.map((c) => (c.id === categoryId ? { ...c, weekly_budget: amount } : c));
+      setCategories(next);
+      if (live) await check(live.from('categories').update({ weekly_budget: amount }).eq('id', categoryId));
+      else await saveLocal({ categories: next });
+    },
+    [categories, live, saveLocal],
+  );
+
+  const addCategory = useCallback<Store['addCategory']>(
+    async ({ name, emoji, color, weekly_budget }) => {
+      let id = slugify(name);
+      const taken = new Set([...categories.map((c) => c.id), 'income', 'transfer']);
+      for (let i = 2; taken.has(id); i++) id = `${slugify(name)}_${i}`;
+      const cat: Category = {
+        id,
+        name: name.trim(),
+        emoji,
+        color,
+        weekly_budget,
+        spread_monthly: false,
+        sort: Math.max(...categories.map((c) => c.sort), 0) + 1,
+        builtin: false,
+      };
+      const next = [...categories, cat];
+      setCategories(next);
+      if (live && userId) await check(live.from('categories').insert({ ...cat, user_id: userId }));
+      else await saveLocal({ categories: next });
+      return cat;
+    },
+    [categories, live, userId, saveLocal],
+  );
+
+  const updateCategory = useCallback<Store['updateCategory']>(
+    async (id, patch) => {
+      const next = categories.map((c) => (c.id === id ? { ...c, ...patch } : c));
+      setCategories(next);
+      if (live) await check(live.from('categories').update(patch).eq('id', id));
+      else await saveLocal({ categories: next });
+    },
+    [categories, live, saveLocal],
+  );
+
+  const deleteCategory = useCallback<Store['deleteCategory']>(
+    async (id) => {
+      const cat = categories.find((c) => c.id === id);
+      if (!cat || cat.builtin) return;
+      const next = categories.filter((c) => c.id !== id);
+      setCategories(next);
+      setTransactions((ts) => ts.map((t) => (t.category_id === id ? { ...t, category_id: 'other' } : t)));
+      setRules((rs) => rs.filter((r) => r.category_id !== id));
+      if (live) {
+        await check(live.from('transactions').update({ category_id: 'other' }).eq('category_id', id));
+        await check(live.from('rules').delete().eq('category_id', id));
+        await check(live.from('categories').delete().eq('id', id));
+      } else {
+        const overrides = { ...local.current.overrides };
+        for (const t of transactions) if (t.category_id === id) overrides[t.id] = { ...overrides[t.id], category_id: 'other' };
+        await saveLocal({ categories: next, rules: local.current.rules.filter((r) => r.category_id !== id), overrides });
+      }
+    },
+    [categories, transactions, live, saveLocal],
+  );
+
+  const recategorise = useCallback<Store['recategorise']>(
+    async (txnId, categoryId, remember) => {
+      const txn = transactions.find((t) => t.id === txnId);
+      if (!txn) return;
+      const key = ruleKeyFor({ description: txn.description, merchant_name: txn.merchant, amount: txn.amount });
+      // With "always", every transaction from this merchant moves too.
+      const affected = new Set(
+        remember && key
+          ? transactions.filter((t) => `${t.merchant} ${t.description}`.toLowerCase().includes(key)).map((t) => t.id)
+          : [],
+      );
+      affected.add(txnId);
+      setTransactions((ts) => ts.map((t) => (affected.has(t.id) ? { ...t, category_id: categoryId, is_transfer: categoryId === 'transfer' } : t)));
+
+      let nextRules = rules;
+      if (remember && key) {
+        nextRules = [...rules.filter((r) => r.match !== key), { id: `local_${Date.now()}`, match: key, category_id: categoryId }];
+        setRules(nextRules);
+      }
+      if (live && userId) {
+        await check(
+          live
+            .from('transactions')
+            .update({ category_id: categoryId, category_locked: true, is_transfer: categoryId === 'transfer', transfer_locked: true })
+            .in('id', [...affected]),
+        );
+        if (remember && key) await check(live.from('rules').upsert({ user_id: userId, match: key, category_id: categoryId }, { onConflict: 'user_id,match' }));
+      } else {
+        const overrides = { ...local.current.overrides };
+        for (const id of affected) overrides[id] = { category_id: categoryId, is_transfer: categoryId === 'transfer' };
+        await saveLocal({ overrides, rules: nextRules });
+      }
+    },
+    [transactions, rules, live, userId, saveLocal],
+  );
+
+  const setTransfer = useCallback<Store['setTransfer']>(
+    async (txnId, isTransfer) => {
+      const txn = transactions.find((t) => t.id === txnId);
+      if (!txn) return;
+      const category_id = isTransfer ? 'transfer' : txn.amount > 0 ? 'income' : 'other';
+      setTransactions((ts) => ts.map((t) => (t.id === txnId ? { ...t, is_transfer: isTransfer, category_id } : t)));
+      if (live) {
+        await check(live.from('transactions').update({ is_transfer: isTransfer, transfer_locked: true, category_id, category_locked: true }).eq('id', txnId));
+      } else {
+        await saveLocal({ overrides: { ...local.current.overrides, [txnId]: { is_transfer: isTransfer, category_id } } });
+      }
+    },
+    [transactions, live, saveLocal],
+  );
+
+  const updateSettings = useCallback<Store['updateSettings']>(
+    async (patch) => {
+      const next = { ...settings, ...patch };
+      setSettings(next);
+      if (live && userId) await check(live.from('settings').upsert({ user_id: userId, ...next }));
+      else await saveLocal({ settings: next });
+    },
+    [settings, live, userId, saveLocal],
+  );
+
+  const syncNow = useCallback(async () => {
+    setSyncing(true);
+    setError(null);
+    try {
+      if (live) {
+        const { error: e } = await live.functions.invoke('sync', { body: { source: 'app' } });
+        if (e) throw new Error(e.message);
+      } else {
+        await new Promise((r) => setTimeout(r, 900)); // sample mode: nothing to fetch
+      }
+      await refresh();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setSyncing(false);
+    }
+  }, [live, refresh]);
+
+  const value = useMemo<Store>(
+    () => ({
+      ready, source, userId, categories, transactions, accounts, rules, settings, lastSync, syncing, error,
+      setBudget, addCategory, updateCategory, deleteCategory, recategorise, setTransfer, updateSettings, syncNow, refresh,
+    }),
+    [ready, source, userId, categories, transactions, accounts, rules, settings, lastSync, syncing, error,
+      setBudget, addCategory, updateCategory, deleteCategory, recategorise, setTransfer, updateSettings, syncNow, refresh],
+  );
+
+  return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
+}
+
+async function check(p: PromiseLike<{ error: { message: string } | null }>) {
+  const { error } = await p;
+  if (error) throw new Error(error.message);
+}
+
+function tidy(desc: string): string {
+  return desc
+    .toLowerCase()
+    .replace(/\s+\d[\d\s*/-]*$/, '')
+    .replace(/\b\w/g, (c) => c.toUpperCase())
+    .trim();
+}

@@ -1,0 +1,82 @@
+import { router, useLocalSearchParams } from 'expo-router';
+import { useState } from 'react';
+import { Pressable, ScrollView, StyleSheet, Switch, View } from 'react-native';
+
+import { Button, Card, EmojiBadge, Num, SectionTitle, Txt } from '@/components/ui';
+import { Radius, Space } from '@/constants/theme';
+import { useColours } from '@/hooks/use-theme';
+import { dayLabel, signedMoney } from '@/lib/money';
+import { useStore } from '@/lib/store';
+
+export default function TransactionSheet() {
+  const c = useColours();
+  const { id } = useLocalSearchParams<{ id: string }>();
+  const { transactions, categories, accounts, recategorise, setTransfer } = useStore();
+  const t = transactions.find((x) => x.id === id);
+  const [remember, setRemember] = useState(true);
+  if (!t) return <Txt style={{ padding: Space.xl }}>Transaction not found.</Txt>;
+  const acct = accounts.find((a) => a.id === t.account_id);
+  const choices = [...categories].sort((a, b) => a.sort - b.sort);
+
+  const pick = async (categoryId: string) => {
+    await recategorise(t.id, categoryId, remember);
+    router.back();
+  };
+
+  return (
+    <ScrollView style={{ backgroundColor: c.ground }} contentContainerStyle={{ padding: Space.xl, paddingBottom: 60 }}>
+      <View style={{ alignItems: 'center', gap: 2, marginBottom: Space.lg }}>
+        <Txt size={20} weight="semibold" style={{ textAlign: 'center' }}>{t.merchant}</Txt>
+        <Num size={34} tone={t.amount > 0 ? 'accent' : 'default'}>{signedMoney(t.amount)}</Num>
+        <Txt tone="muted" size={13}>
+          {[dayLabel(t.booking_date), acct ? `${acct.institution} ${acct.masked_identifier ?? ''}` : null, t.pending ? 'Pending' : null].filter(Boolean).join(' · ')}
+        </Txt>
+        <Txt tone="faint" size={12} style={{ textAlign: 'center' }}>{t.description}</Txt>
+      </View>
+
+      {t.amount < 0 && !t.is_transfer && (
+        <>
+          <SectionTitle>Category</SectionTitle>
+          <View style={styles.grid}>
+            {choices.map((cat) => {
+              const selected = cat.id === t.category_id;
+              return (
+                <Pressable
+                  key={cat.id}
+                  onPress={() => pick(cat.id)}
+                  style={[styles.chip, { backgroundColor: selected ? cat.color + '22' : c.surface, borderColor: selected ? cat.color : c.border }]}>
+                  <EmojiBadge emoji={cat.emoji} colour={cat.color} size={28} />
+                  <Txt size={14} weight={selected ? 'semibold' : 'regular'} numberOfLines={1} style={{ flexShrink: 1 }}>{cat.name}</Txt>
+                </Pressable>
+              );
+            })}
+          </View>
+          <Card style={styles.toggle}>
+            <View style={{ flex: 1 }}>
+              <Txt weight="medium">Always use this for {t.merchant}</Txt>
+              <Txt size={12} tone="muted">Also moves its other transactions, and new ones from now on.</Txt>
+            </View>
+            <Switch value={remember} onValueChange={setRemember} trackColor={{ true: c.accent }} />
+          </Card>
+        </>
+      )}
+
+      <SectionTitle>Transfer</SectionTitle>
+      <Card style={styles.toggle}>
+        <View style={{ flex: 1 }}>
+          <Txt weight="medium">Transfer between my accounts</Txt>
+          <Txt size={12} tone="muted">Transfers don’t count as spending or money in.</Txt>
+        </View>
+        <Switch value={t.is_transfer} onValueChange={(v) => setTransfer(t.id, v)} trackColor={{ true: c.accent }} />
+      </Card>
+
+      <Button title="Done" kind="secondary" style={{ marginTop: Space.xl }} onPress={() => router.back()} />
+    </ScrollView>
+  );
+}
+
+const styles = StyleSheet.create({
+  grid: { flexDirection: 'row', flexWrap: 'wrap', gap: Space.sm },
+  chip: { flexDirection: 'row', alignItems: 'center', gap: Space.sm, borderWidth: 1, borderRadius: Radius.md, paddingVertical: 8, paddingHorizontal: 10, width: '48.5%' },
+  toggle: { flexDirection: 'row', alignItems: 'center', gap: Space.md, padding: Space.lg, marginTop: Space.md },
+});

@@ -1,0 +1,211 @@
+import * as AppleAuthentication from 'expo-apple-authentication';
+import * as WebBrowser from 'expo-web-browser';
+import { useEffect, useState } from 'react';
+import { Alert, Pressable, ScrollView, StyleSheet, Switch, View } from 'react-native';
+
+import { daysBetween, todayLondon } from '@shared/week';
+
+import { Button, Card, Divider, EmojiBadge, Num, SectionTitle, Txt } from '@/components/ui';
+import { Radius, Space } from '@/constants/theme';
+import { useColours, useIsDark } from '@/hooks/use-theme';
+import { signInWithApple, signOut } from '@/lib/auth';
+import { money } from '@/lib/money';
+import { enablePush, pushPermission, type PushState } from '@/lib/notifications';
+import { useStore } from '@/lib/store';
+import { isBackendConfigured } from '@/lib/supabase';
+
+const ENDUTE_PORTAL = 'https://endute.com/connect';
+
+export default function Settings() {
+  const c = useColours();
+  const dark = useIsDark();
+  const { source, userId, accounts, lastSync, syncing, syncNow, settings, updateSettings, categories, deleteCategory, error } = useStore();
+  const [push, setPush] = useState<PushState>('undetermined');
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    pushPermission().then(setPush).catch(() => {});
+  }, []);
+
+  const pct = Math.round(settings.warn_at * 100);
+  const custom = categories.filter((x) => !x.builtin);
+
+  const turnOnPush = async () => {
+    try {
+      setPush(await enablePush(userId));
+    } catch (e) {
+      Alert.alert('Couldn’t turn on alerts', e instanceof Error ? e.message : String(e));
+    }
+  };
+
+  return (
+    <ScrollView style={{ backgroundColor: c.ground }} contentContainerStyle={{ padding: Space.lg, paddingBottom: 80 }}>
+      <SectionTitle>Account</SectionTitle>
+      <Card style={{ padding: Space.lg, gap: Space.md }}>
+        {source === 'live' ? (
+          <>
+            <Txt>Signed in. Your data syncs from your banks every 4 hours.</Txt>
+            <Button title="Sign out" kind="secondary" onPress={signOut} />
+          </>
+        ) : isBackendConfigured ? (
+          <>
+            <Txt>Sign in to see your own transactions instead of the sample data.</Txt>
+            <AppleAuthentication.AppleAuthenticationButton
+              buttonType={AppleAuthentication.AppleAuthenticationButtonType.SIGN_IN}
+              buttonStyle={dark ? AppleAuthentication.AppleAuthenticationButtonStyle.WHITE : AppleAuthentication.AppleAuthenticationButtonStyle.BLACK}
+              cornerRadius={Radius.md}
+              style={{ height: 50 }}
+              onPress={async () => {
+                setBusy(true);
+                try {
+                  await signInWithApple();
+                } catch (e) {
+                  const code = (e as { code?: string }).code;
+                  if (code !== 'ERR_REQUEST_CANCELED') Alert.alert('Sign in failed', e instanceof Error ? e.message : String(e));
+                } finally {
+                  setBusy(false);
+                }
+              }}
+            />
+            {busy && <Txt tone="muted" size={13}>Signing in…</Txt>}
+          </>
+        ) : (
+          <Txt tone="muted">
+            Sample mode. The backend isn’t connected to this build yet, so the app is showing made-up data. Budgets and categories you set here are saved on the phone.
+          </Txt>
+        )}
+      </Card>
+
+      <SectionTitle right={<Pressable onPress={() => WebBrowser.openBrowserAsync(ENDUTE_PORTAL)}><Txt tone="accent" weight="semibold" size={13}>Link a bank</Txt></Pressable>}>
+        Linked banks
+      </SectionTitle>
+      <Card>
+        {accounts.map((a, i) => {
+          const due = a.consent_renewal_due ? daysBetween(todayLondon(), a.consent_renewal_due.slice(0, 10)) : null;
+          return (
+            <View key={a.id}>
+              {i > 0 && <Divider />}
+              <View style={styles.acct}>
+                <EmojiBadge emoji={a.account_type === 'credit_card' ? '💳' : '🏦'} colour={c.accent} size={38} />
+                <View style={{ flex: 1 }}>
+                  <Txt weight="medium">{a.institution}</Txt>
+                  <Txt size={12} tone="muted">
+                    {[a.name, a.masked_identifier].filter(Boolean).join(' ')}
+                  </Txt>
+                  {due != null && (
+                    <Txt size={12} tone={due <= 7 ? 'over' : 'faint'} weight={due <= 7 ? 'semibold' : 'regular'}>
+                      {due <= 0 ? 'Consent expired: reconnect in the Endute portal' : `Reconnect in ${due} days`}
+                    </Txt>
+                  )}
+                </View>
+                {a.balance != null && <Num size={15} bold={false}>{money(a.balance)}</Num>}
+              </View>
+            </View>
+          );
+        })}
+      </Card>
+      <Txt tone="faint" size={12} style={styles.note}>
+        Banks are linked once in the Endute portal (the bank’s own login page). The app never sees your bank password.
+        {lastSync ? ` Last synced ${new Date(lastSync).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' })}.` : ''}
+      </Txt>
+      <Button title={syncing ? 'Syncing…' : 'Sync now'} kind="secondary" disabled={syncing} onPress={syncNow} />
+      {error && <Txt tone="over" size={13} style={{ marginTop: Space.sm }}>{error}</Txt>}
+
+      <SectionTitle>Alerts</SectionTitle>
+      <Card>
+        {push !== 'granted' && (
+          <>
+            <View style={styles.setting}>
+              <View style={{ flex: 1 }}>
+                <Txt weight="medium">Notifications are off</Txt>
+                <Txt size={12} tone="muted">{push === 'denied' ? 'Turn them on in iPhone Settings → Notifications.' : 'Allow them to get budget alerts.'}</Txt>
+              </View>
+              {push !== 'denied' && (
+                <Pressable onPress={turnOnPush}>
+                  <Txt tone="accent" weight="semibold">Turn on</Txt>
+                </Pressable>
+              )}
+            </View>
+            <Divider />
+          </>
+        )}
+        <View style={styles.setting}>
+          <View style={{ flex: 1 }}>
+            <Txt weight="medium">Heads-up at {pct}%</Txt>
+            <Txt size={12} tone="muted">A warning when a category reaches this much of its budget.</Txt>
+          </View>
+          <Stepper value={pct} onChange={(v) => updateSettings({ warn_at: v / 100 })} />
+        </View>
+        <Divider />
+        <View style={styles.setting}>
+          <Txt weight="medium" style={{ flex: 1 }}>Send heads-up alerts</Txt>
+          <Switch value={settings.notify_warning} onValueChange={(v) => updateSettings({ notify_warning: v })} trackColor={{ true: c.accent }} />
+        </View>
+        <Divider />
+        <View style={styles.setting}>
+          <Txt weight="medium" style={{ flex: 1 }}>Send over-budget alerts</Txt>
+          <Switch value={settings.notify_over} onValueChange={(v) => updateSettings({ notify_over: v })} trackColor={{ true: c.accent }} />
+        </View>
+      </Card>
+      <Txt tone="faint" size={12} style={styles.note}>Each alert is sent once per category per week.</Txt>
+
+      {custom.length > 0 && (
+        <>
+          <SectionTitle>Your categories</SectionTitle>
+          <Card>
+            {custom.map((cat, i) => (
+              <View key={cat.id}>
+                {i > 0 && <Divider />}
+                <View style={styles.acct}>
+                  <EmojiBadge emoji={cat.emoji} colour={cat.color} size={34} />
+                  <Txt weight="medium" style={{ flex: 1 }}>{cat.name}</Txt>
+                  <Pressable
+                    onPress={() =>
+                      Alert.alert(`Delete ${cat.name}?`, 'Its transactions move to Other.', [
+                        { text: 'Cancel', style: 'cancel' },
+                        { text: 'Delete', style: 'destructive', onPress: () => deleteCategory(cat.id) },
+                      ])
+                    }>
+                    <Txt tone="over" weight="medium">Delete</Txt>
+                  </Pressable>
+                </View>
+              </View>
+            ))}
+          </Card>
+        </>
+      )}
+
+      <Txt tone="faint" size={12} style={[styles.note, { textAlign: 'center', marginTop: Space.xl }]}>
+        {source === 'sample' ? 'Sample data' : 'Live data'} · Follows your iPhone’s light or dark mode
+      </Txt>
+    </ScrollView>
+  );
+}
+
+function Stepper({ value, onChange }: { value: number; onChange: (v: number) => void }) {
+  const c = useColours();
+  const btn = (label: string, next: number, disabled: boolean) => (
+    <Pressable
+      accessibilityLabel={label === '−' ? 'Lower' : 'Higher'}
+      disabled={disabled}
+      onPress={() => onChange(next)}
+      style={[styles.stepBtn, { backgroundColor: c.surfaceMuted, opacity: disabled ? 0.4 : 1 }]}>
+      <Txt size={18} weight="semibold">{label}</Txt>
+    </Pressable>
+  );
+  return (
+    <View style={styles.stepper}>
+      {btn('−', value - 5, value <= 50)}
+      <Num size={16} style={{ width: 44, textAlign: 'center' }}>{value}%</Num>
+      {btn('+', value + 5, value >= 95)}
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  acct: { flexDirection: 'row', alignItems: 'center', gap: Space.md, padding: Space.lg },
+  setting: { flexDirection: 'row', alignItems: 'center', gap: Space.md, padding: Space.lg },
+  note: { marginTop: Space.sm, marginBottom: Space.md, paddingHorizontal: 4 },
+  stepper: { flexDirection: 'row', alignItems: 'center' },
+  stepBtn: { width: 34, height: 34, borderRadius: 17, alignItems: 'center', justifyContent: 'center' },
+});

@@ -1,56 +1,149 @@
-# Welcome to your Expo app 👋
+# Budget (working name)
 
-This is an [Expo](https://expo.dev) project created with [`create-expo-app`](https://www.npmjs.com/package/create-expo-app).
+An iPhone budgeting app for one person: it pulls transactions from your UK
+banks (Lloyds, Monzo, Revolut, Amex) through **Endute Connect**, sorts them into
+categories, shows a weekly (Monday to Sunday) breakdown against your budgets,
+and sends a push alert at your heads-up level (80% by default) and again when a
+category goes over.
 
-## Get started
+Built with Expo (React Native, TypeScript), so it is developed on Windows and
+compiled for iPhone on Expo's cloud Macs. The backend is Supabase.
 
-1. Install dependencies
-
-   ```bash
-   npm install
-   ```
-
-2. Start the app
-
-   ```bash
-   npx expo start
-   ```
-
-In the output, you'll find options to open the app in a
-
-- [development build](https://docs.expo.dev/develop/development-builds/introduction/)
-- [Android emulator](https://docs.expo.dev/workflow/android-studio-emulator/)
-- [iOS simulator](https://docs.expo.dev/workflow/ios-simulator/)
-- [Expo Go](https://expo.dev/go), a limited sandbox for trying out app development with Expo
-
-You can start developing by editing the files inside the **src/app** directory. This project uses [file-based routing](https://docs.expo.dev/router/introduction).
-
-## Get a fresh project
-
-When you're ready, run:
-
-```bash
-npm run reset-project
+```
+iPhone app (Expo)  ──reads/writes──▶  Supabase (Postgres + RLS)
+                                          ▲
+                     every 4h / webhook   │ sync Edge Function
+                                          ▼
+                                    Endute Connect API ──▶ your banks
 ```
 
-This command will move the starter code to the **example** directory and create a blank **src/app** directory where you can start developing.
+The bank key (`edk_…`) lives only in Supabase secrets. The app never sees it.
 
-### Other setup steps
+## What's in here
 
-- To set up ESLint for linting, run `npx expo lint`, or follow our guide on ["Using ESLint and Prettier"](https://docs.expo.dev/guides/using-eslint/)
-- If you'd like to set up unit testing, follow our guide on ["Unit Testing with Jest"](https://docs.expo.dev/develop/unit-testing/)
-- Learn more about the TypeScript setup in this template in our guide on ["Using TypeScript"](https://docs.expo.dev/guides/typescript/)
+| Path | What it is |
+| --- | --- |
+| `src/app/(tabs)/index.tsx` | This week: summary card and category bars |
+| `src/app/(tabs)/transactions.tsx` | All transactions, search |
+| `src/app/(tabs)/budgets.tsx` | Weekly budget per category, add a category |
+| `src/app/category/[id].tsx` | One category: its week, 6-week trend, edit budget |
+| `src/app/transaction/[id].tsx` | Move a transaction to another category, "always" rule, mark transfer |
+| `src/app/add-category.tsx` | New category: name, budget, colour, icon |
+| `src/app/settings.tsx` | Sign in, linked banks, consent expiry, sync now, alert settings |
+| `src/components/cloud-loader.tsx` | Launch animation: drifting clouds, floating £ coins |
+| `src/lib/store.tsx` | App data: sample mode, or live from Supabase |
+| `supabase/functions/_shared/` | Week, budget and categorisation logic, shared by app and backend |
+| `supabase/functions/sync/` | The bank sync and alert sender |
+| `supabase/functions/endute-webhook/` | Runs the sync when Endute says new data arrived |
+| `supabase/migrations/` | Database tables, security rules, 4-hourly schedule |
+| `scripts/endute-check.mjs` | Prints your accounts and transactions to prove the bank link |
 
-## Learn more
+Until the backend is connected, the app runs on **sample data** so you can try
+every screen. Budgets and categories you change are saved on the phone.
 
-To learn more about developing your project with Expo, look at the following resources:
+## Setup, step by step (Windows)
 
-- [Expo documentation](https://docs.expo.dev/): Learn fundamentals, or go into advanced topics with our [guides](https://docs.expo.dev/guides).
-- [Learn Expo tutorial](https://docs.expo.dev/tutorial/introduction/): Follow a step-by-step tutorial where you'll create a project that runs on Android, iOS, and the web.
+You need: Node.js 20 or newer (nodejs.org), a free Expo account (expo.dev), a
+free Supabase account (supabase.com), your Endute account, and your Apple
+Developer membership.
 
-## Join the community
+### 1. Run it on your iPhone with sample data (about 15 minutes)
 
-Join our community of developers creating universal apps.
+```powershell
+cd budget-app
+npm install
+npx expo start
+```
 
-- [Expo on GitHub](https://github.com/expo/expo): View our open source platform and contribute.
-- [Discord community](https://chat.expo.dev): Chat with Expo users and ask questions.
+Native tabs, Sign in with Apple and push need a *development build* rather than
+Expo Go:
+
+```powershell
+npm install -g eas-cli
+eas login
+eas init                    # links this folder to your Expo account
+eas device:create           # registers your iPhone (opens a link on the phone)
+eas build --profile development --platform ios
+```
+
+When the build finishes, open its link on your iPhone to install it, then run
+`npx expo start` and scan the QR code. Changes you save on the PC appear on the
+phone straight away.
+
+If the bundle ID `com.liban.weeklybudget` in `app.json` is taken, change it to
+anything unique, such as `com.<yourname>.budget`.
+
+### 2. Prove the bank link (Endute)
+
+1. In the Endute portal, create an API key (starts `edk_`, shown once) and link
+   the sandbox bank first, then your real banks.
+2. On your PC:
+   ```powershell
+   $env:ENDUTE_API_KEY="edk_..."; node scripts/endute-check.mjs
+   ```
+   You should see each account and its last 30 days of transactions.
+
+### 3. Backend (Supabase)
+
+```powershell
+npm install -g supabase
+supabase login
+supabase link --project-ref <your-project-ref>
+supabase db push                       # creates tables, security rules, schedule
+supabase secrets set ENDUTE_API_KEY=edk_... SYNC_SECRET=<long random text>
+supabase functions deploy sync --no-verify-jwt
+supabase functions deploy endute-webhook --no-verify-jwt
+```
+
+Then in the Supabase dashboard:
+
+- **Authentication → Providers → Apple**: turn it on and add your bundle ID
+  (`com.liban.weeklybudget`) as a client ID.
+- **Project Settings → Vault**: add `project_url` (`https://<ref>.supabase.co`)
+  and `sync_secret` (the same text as `SYNC_SECRET`). The 4-hourly job reads these.
+- Copy `.env.example` to `.env` and fill in the project URL and **anon** key
+  (Project Settings → API).
+
+Sign in with Apple once in the app (Settings), then find your user ID in
+Authentication → Users and run:
+
+```powershell
+supabase secrets set OWNER_USER_ID=<your user id>
+```
+
+Tap **Sync now** in Settings. Your real transactions replace the sample data.
+
+### 4. Optional: instant updates
+
+In the Endute portal → Webhooks, add
+`https://<ref>.supabase.co/functions/v1/endute-webhook`, then
+`supabase secrets set ENDUTE_WEBHOOK_SECRET=whsec_...`.
+
+### 5. TestFlight
+
+```powershell
+eas build --profile production --platform ios
+eas submit --platform ios
+```
+
+## How the numbers work
+
+- **Week**: Monday to Sunday, UK dates.
+- **Monthly bills** (Bills and Subscriptions): each payment counts 12 ÷ 52 of its
+  amount in every week within a month of it, so rent doesn't make one week look
+  terrible.
+- **Money in** is shown for information and never raises a budget.
+- **Transfers** between your own accounts (equal and opposite, within 2 days)
+  don't count as spending. You can mark or unmark any transaction.
+- **Categorising**: your own rules first ("always use this for Tesco"), then a
+  starter list of UK merchants, then Endute's category, then the card's merchant
+  code, else Other.
+- **Alerts**: once per category per level per week.
+
+## Checks
+
+```powershell
+npx tsc --noEmit            # types
+npx eslint .                # lint
+node scripts/test-shared.mts  # budget maths
+```

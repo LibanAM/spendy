@@ -1,0 +1,7 @@
+project_id = "budget-app"
+
+[functions.sync]
+verify_jwt = false # checked inside: cron secret or the owner's token
+
+[functions.endute-webhook]
+verify_jwt = false # checked inside: Endute HMAC signature

@@ -1,18 +1,88 @@
-import { DarkTheme, DefaultTheme, ThemeProvider } from 'expo-router';
+import { Inter_400Regular, Inter_500Medium, Inter_600SemiBold, Inter_700Bold, useFonts } from '@expo-google-fonts/inter';
+import { SpaceGrotesk_500Medium, SpaceGrotesk_700Bold } from '@expo-google-fonts/space-grotesk';
+import * as Notifications from 'expo-notifications';
+import { DarkTheme, DefaultTheme, Stack, ThemeProvider } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
-import { useColorScheme } from 'react-native';
+import { StatusBar } from 'expo-status-bar';
+import { useCallback, useEffect, useState } from 'react';
+import { Platform, useColorScheme } from 'react-native';
 
-import { AnimatedSplashOverlay } from '@/components/animated-icon';
-import AppTabs from '@/components/app-tabs';
+import { CloudLoader } from '@/components/cloud-loader';
+import { NotificationRouter } from '@/components/notification-router';
+import { Fonts, Palette } from '@/constants/theme';
+import { enablePush, pushPermission } from '@/lib/notifications';
+import { StoreProvider, useStore } from '@/lib/store';
 
-SplashScreen.preventAutoHideAsync();
+SplashScreen.preventAutoHideAsync().catch(() => {});
 
-export default function TabLayout() {
-  const colorScheme = useColorScheme();
+if (Platform.OS !== 'web') Notifications.setNotificationHandler({
+  handleNotification: async () => ({
+    shouldShowBanner: true,
+    shouldShowList: true,
+    shouldPlaySound: true,
+    shouldSetBadge: false,
+  }),
+});
+
+export default function RootLayout() {
+  const [fontsLoaded] = useFonts({
+    Inter_400Regular, Inter_500Medium, Inter_600SemiBold, Inter_700Bold,
+    SpaceGrotesk_500Medium, SpaceGrotesk_700Bold,
+  });
   return (
-    <ThemeProvider value={colorScheme === 'dark' ? DarkTheme : DefaultTheme}>
-      <AnimatedSplashOverlay />
-      <AppTabs />
+    <StoreProvider>
+      <App fontsLoaded={fontsLoaded} />
+    </StoreProvider>
+  );
+}
+
+function App({ fontsLoaded }: { fontsLoaded: boolean }) {
+  const scheme = useColorScheme() === 'dark' ? 'dark' : 'light';
+  const c = Palette[scheme];
+  const { ready, userId } = useStore();
+
+  // Once signed in, keep this phone's push token saved so alerts reach it.
+  useEffect(() => {
+    if (!userId) return;
+    pushPermission()
+      .then((p) => (p === 'granted' ? enablePush(userId) : null))
+      .catch(() => {});
+  }, [userId]);
+  const [showLoader, setShowLoader] = useState(true);
+  const done = useCallback(() => setShowLoader(false), []);
+
+
+  const base = scheme === 'dark' ? DarkTheme : DefaultTheme;
+  const theme = { ...base, colors: { ...base.colors, background: c.ground, card: c.ground, text: c.text, primary: c.accent, border: c.border } };
+
+  if (!fontsLoaded) return null; // native splash stays up until fonts are in
+
+  return (
+    <ThemeProvider value={theme}>
+      <StatusBar style={scheme === 'dark' ? 'light' : 'dark'} />
+      <Stack
+        screenOptions={{
+          headerTintColor: c.accent,
+          headerTitleStyle: { fontFamily: Fonts.semibold, color: c.text },
+          headerShadowVisible: false,
+          headerStyle: { backgroundColor: c.ground },
+          contentStyle: { backgroundColor: c.ground },
+          headerBackButtonDisplayMode: 'minimal',
+        }}>
+        <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
+        <Stack.Screen name="category/[id]" options={{ title: '' }} />
+        <Stack.Screen name="settings" options={{ title: 'Settings' }} />
+        <Stack.Screen
+          name="transaction/[id]"
+          options={{ title: 'Transaction', presentation: 'formSheet', sheetAllowedDetents: [0.75, 1], sheetGrabberVisible: true, headerShown: false }}
+        />
+        <Stack.Screen
+          name="add-category"
+          options={{ title: 'New category', presentation: 'formSheet', sheetAllowedDetents: [0.85, 1], sheetGrabberVisible: true, headerShown: false }}
+        />
+      </Stack>
+      <NotificationRouter enabled={!showLoader} />
+      {showLoader && <CloudLoader ready={ready} onDone={done} />}
     </ThemeProvider>
   );
 }

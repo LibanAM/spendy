@@ -1,0 +1,230 @@
+// Bank sync: runs every 4 hours (pg_cron), on an Endute webhook, or when you
+// tap "Sync now" in the app. Steps:
+//   1. fetch accounts and balances
+//   2. fetch new transactions (and replace pending ones)
+//   3. categorise them (your rules → UK merchants → Endute's category)
+//   4. mark transfers between your own accounts
+//   5. check this week's budgets and send push alerts once per category
+
+import { createClient, type SupabaseClient } from 'npm:@supabase/supabase-js@2';
+
+import { detectTransfers, summariseWeek, type BudgetCategory } from '../_shared/budget.ts';
+import { categorise, type Rule } from '../_shared/categorise.ts';
+import { enduteClient } from '../_shared/endute.ts';
+import { addDays, todayLondon, weekStart } from '../_shared/week.ts';
+
+const SUPABASE_URL = Deno.env.get('SUPABASE_URL')!;
+const SERVICE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
+const ENDUTE_API_KEY = Deno.env.get('ENDUTE_API_KEY')!;
+const SYNC_SECRET = Deno.env.get('SYNC_SECRET')!;
+const OWNER_USER_ID = Deno.env.get('OWNER_USER_ID')!;
+
+const FIRST_SYNC_DAYS = 56; // eight weeks of history on the first run
+const OVERLAP_DAYS = 10; // re-read recent days so late-settling items aren't missed
+
+Deno.serve(async (req) => {
+  const db = createClient(SUPABASE_URL, SERVICE_KEY, { auth: { persistSession: false } });
+
+  if (!(await authorised(req, db))) return json({ error: 'unauthorised' }, 401);
+
+  const { data: run } = await db.from('sync_runs').insert({}).select('id').single();
+  try {
+    const result = await sync(db, OWNER_USER_ID);
+    await db.from('sync_runs').update({ finished_at: new Date().toISOString(), ok: true, new_transactions: result.newTransactions, detail: JSON.stringify(result) }).eq('id', run?.id);
+    return json(result);
+  } catch (e) {
+    const msg = e instanceof Error ? e.message : String(e);
+    await db.from('sync_runs').update({ finished_at: new Date().toISOString(), ok: false, detail: msg }).eq('id', run?.id);
+    return json({ error: msg }, 500);
+  }
+});
+
+async function authorised(req: Request, db: SupabaseClient): Promise<boolean> {
+  if (SYNC_SECRET && req.headers.get('x-sync-secret') === SYNC_SECRET) return true;
+  // "Sync now" from the app: a signed-in user's token, and only the owner.
+  const token = req.headers.get('Authorization')?.replace(/^Bearer\s+/i, '');
+  if (!token) return false;
+  const { data } = await db.auth.getUser(token);
+  return data.user?.id === OWNER_USER_ID;
+}
+
+export async function sync(db: SupabaseClient, userId: string) {
+  const endute = enduteClient(ENDUTE_API_KEY);
+  const today = todayLondon();
+
+  // 1. Accounts and balances.
+  const accounts = await endute.accounts();
+  for (const a of accounts) {
+    const bal = await endute.balance(a.id).catch(() => null);
+    await db.from('accounts').upsert({
+      id: a.id,
+      user_id: userId,
+      institution: a.institution,
+      name: a.name,
+      account_type: a.account_type,
+      masked_identifier: a.masked_identifier,
+      currency: a.currency,
+      status: a.status,
+      balance: bal?.balance ?? null,
+      balance_fetched_at: bal?.fetched_at ?? null,
+      last_synced_at: a.last_synced_at,
+      consent_renewal_due: a.consent_renewal_due,
+      updated_at: new Date().toISOString(),
+    });
+  }
+
+  // Rules and categories for categorising.
+  const [{ data: rules }, { data: cats }] = await Promise.all([
+    db.from('rules').select('match, category_id').eq('user_id', userId),
+    db.from('categories').select('id, name, spread_monthly, weekly_budget').eq('user_id', userId),
+  ]);
+  const known = new Set<string>([...(cats ?? []).map((c) => c.id), 'income', 'transfer']);
+
+  // 2–3. Transactions per account.
+  let newTransactions = 0;
+  for (const a of accounts) {
+    const { data: latest } = await db
+      .from('transactions')
+      .select('booking_date')
+      .eq('account_id', a.id)
+      .eq('pending', false)
+      .order('booking_date', { ascending: false })
+      .limit(1)
+      .maybeSingle();
+    const from = latest ? addDays(latest.booking_date, -OVERLAP_DAYS) : addDays(today, -FIRST_SYNC_DAYS);
+    const txns = await endute.transactions(a.id, from);
+
+    // Pending items are a snapshot: drop the ones we hold and store the new set.
+    await db.from('transactions').delete().eq('account_id', a.id).eq('pending', true);
+
+    const ids = txns.map((t) => t.id);
+    const { data: existing } = ids.length
+      ? await db.from('transactions').select('id, category_locked, transfer_locked, category_id, is_transfer').in('id', ids)
+      : { data: [] };
+    const prior = new Map((existing ?? []).map((e) => [e.id, e]));
+
+    const rows = txns.map((t) => {
+      const amount = Number(t.amount);
+      const old = prior.get(t.id);
+      if (!old) newTransactions++;
+      const category_id = old?.category_locked
+        ? old.category_id
+        : categorise(
+            {
+              description: t.description,
+              counterparty: t.counterparty,
+              merchant_name: t.enrichment?.merchant_name,
+              enrichment_category: t.enrichment?.category,
+              merchant_category_code: t.merchant_category_code,
+              amount,
+            },
+            (rules ?? []) as Rule[],
+            known,
+          );
+      return {
+        id: t.id,
+        user_id: userId,
+        account_id: a.id,
+        booking_date: t.booking_date,
+        value_date: t.value_date,
+        amount,
+        currency: t.currency,
+        description: t.description,
+        counterparty: t.counterparty,
+        merchant_name: t.enrichment?.merchant_name ?? null,
+        enrichment_category: t.enrichment?.category ?? null,
+        brand_domain: t.enrichment?.brand_domain ?? null,
+        merchant_category_code: t.merchant_category_code,
+        pending: t.pending,
+        category_id,
+        category_locked: old?.category_locked ?? false,
+        is_transfer: old?.is_transfer ?? false,
+        transfer_locked: old?.transfer_locked ?? false,
+      };
+    });
+    for (let i = 0; i < rows.length; i += 500) {
+      const { error } = await db.from('transactions').upsert(rows.slice(i, i + 500));
+      if (error) throw new Error(`saving transactions: ${error.message}`);
+    }
+  }
+
+  // 4. Transfers between your own accounts, over the last 6 weeks.
+  const sixWeeksAgo = addDays(today, -42);
+  const { data: recent } = await db
+    .from('transactions')
+    .select('id, account_id, booking_date, amount, transfer_locked, is_transfer')
+    .eq('user_id', userId)
+    .gte('booking_date', sixWeeksAgo);
+  const transferIds = detectTransfers((recent ?? []).map((t) => ({ ...t, amount: Number(t.amount) })));
+  const toMark = (recent ?? []).filter((t) => !t.transfer_locked && !t.is_transfer && transferIds.has(t.id)).map((t) => t.id);
+  if (toMark.length) await db.from('transactions').update({ is_transfer: true, category_id: 'transfer' }).in('id', toMark);
+
+  // 5. Budgets and alerts for this week.
+  const alerts = await checkBudgets(db, userId, today, (cats ?? []) as BudgetCategory[]);
+
+  return { accounts: accounts.length, newTransactions, transfersMarked: toMark.length, alerts };
+}
+
+async function checkBudgets(db: SupabaseClient, userId: string, today: string, cats: BudgetCategory[]) {
+  const start = weekStart(today);
+  const { data: settings } = await db.from('settings').select('*').eq('user_id', userId).maybeSingle();
+  const warnAt = Number(settings?.warn_at ?? 0.8);
+
+  const { data: txns } = await db
+    .from('transactions')
+    .select('id, booking_date, amount, category_id, is_transfer')
+    .eq('user_id', userId)
+    .gte('booking_date', addDays(start, -35));
+  const summary = summariseWeek(
+    start,
+    (txns ?? []).map((t) => ({ ...t, amount: Number(t.amount) })),
+    cats.map((c) => ({ ...c, weekly_budget: c.weekly_budget == null ? null : Number(c.weekly_budget) })),
+    warnAt,
+  );
+
+  const { data: already } = await db.from('alerts_sent').select('category_id, level').eq('user_id', userId).eq('week_start', start);
+  const sent = new Set((already ?? []).map((a) => `${a.category_id}:${a.level}`));
+
+  const messages: { category_id: string; level: 'warning' | 'over'; title: string; body: string }[] = [];
+  for (const row of summary.categories) {
+    if (row.status !== 'warning' && row.status !== 'over') continue;
+    const cat = cats.find((c) => c.id === row.category_id)!;
+    const level = row.status;
+    if (sent.has(`${row.category_id}:${level}`)) continue;
+    if (level === 'warning' && (settings?.notify_warning === false || sent.has(`${row.category_id}:over`))) continue;
+    if (level === 'over' && settings?.notify_over === false) continue;
+    const spent = gbp(row.spent);
+    const budget = gbp(row.budget!);
+    messages.push(
+      level === 'over'
+        ? { category_id: row.category_id, level, title: `${cat.name} is over budget`, body: `You've spent ${spent} of your ${budget} weekly budget.` }
+        : { category_id: row.category_id, level, title: `${cat.name} is at ${Math.round(row.ratio! * 100)}%`, body: `${spent} of ${budget} spent this week. ${gbp(row.budget! - row.spent)} left.` },
+    );
+  }
+  if (!messages.length) return 0;
+
+  const { data: tokens } = await db.from('device_tokens').select('token').eq('user_id', userId);
+  // No phone registered yet: hold the alerts so they go out once one is.
+  if (!tokens?.length) return 0;
+  {
+    const payload = messages.flatMap((m) =>
+      tokens.map((t) => ({ to: t.token, title: m.title, body: m.body, sound: 'default', data: { category_id: m.category_id, url: `/category/${m.category_id}` } })),
+    );
+    const res = await fetch('https://exp.host/--/api/v2/push/send', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) throw new Error(`push failed: ${res.status} ${await res.text()}`);
+  }
+  await db.from('alerts_sent').insert(messages.map((m) => ({ user_id: userId, week_start: start, category_id: m.category_id, level: m.level })));
+  return messages.length;
+}
+
+function gbp(n: number) {
+  return new Intl.NumberFormat('en-GB', { style: 'currency', currency: 'GBP' }).format(n);
+}
+
+function json(body: unknown, status = 200) {
+  return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
+}

@@ -1,65 +1,75 @@
-/**
- * Below are the colors that are used in the app. The colors are defined in the light and dark mode.
- * There are many other ways to style your app. For example, [Nativewind](https://www.nativewind.dev/), [Tamagui](https://tamagui.dev/), [unistyles](https://unistyl.es/), etc.
- */
+// Look from the design canvas: Inter for text, Space Grotesk for numbers,
+// off-white ground, dark summary card, teal accent, orange for over budget.
+// Every colour has a light and a dark value; the app follows the phone.
 
-import '@/global.css';
-
-import { Platform } from 'react-native';
-
-export const Colors = {
+export const Palette = {
   light: {
-    text: '#000000',
-    background: '#ffffff',
-    backgroundElement: '#F0F0F3',
-    backgroundSelected: '#E0E1E6',
-    textSecondary: '#60646C',
+    ground: '#F6F5F1',
+    surface: '#FFFFFF',
+    surfaceMuted: '#EFEDE7',
+    border: '#E4E1D9',
+    text: '#16181D',
+    textMuted: '#6B6F78',
+    textFaint: '#9A9DA4',
+    accent: '#0F6E64',
+    accentSoft: '#DCEFEC',
+    warning: '#B7791F',
+    warningSoft: '#FBF0DC',
+    over: '#C2410C',
+    overSoft: '#FCE7DC',
+    track: '#ECEAE4',
+    summary: '#16181D',
+    summaryText: '#FFFFFF',
+    summaryMuted: '#A3A7AF',
+    summaryTrack: '#2C3038',
+    gold: '#E0A526',
+    skyTop: '#E8F4F1',
+    skyBottom: '#F6F5F1',
+    cloud: '#FFFFFF',
   },
   dark: {
-    text: '#ffffff',
-    background: '#000000',
-    backgroundElement: '#212225',
-    backgroundSelected: '#2E3135',
-    textSecondary: '#B0B4BA',
+    ground: '#0E1013',
+    surface: '#171A1F',
+    surfaceMuted: '#1F232A',
+    border: '#272B33',
+    text: '#F2F3F5',
+    textMuted: '#A0A5AE',
+    textFaint: '#6E737C',
+    accent: '#3CC3B2',
+    accentSoft: '#12332F',
+    warning: '#E6B04A',
+    warningSoft: '#33280F',
+    over: '#FF7A45',
+    overSoft: '#3A1D10',
+    track: '#262A31',
+    summary: '#1D3B37',
+    summaryText: '#FFFFFF',
+    summaryMuted: '#9FC2BC',
+    summaryTrack: '#2A524C',
+    gold: '#F2BC45',
+    skyTop: '#0F2A27',
+    skyBottom: '#0E1013',
+    cloud: '#22343A',
   },
 } as const;
 
-export type ThemeColor = keyof typeof Colors.light & keyof typeof Colors.dark;
+export type Colours = { [K in keyof typeof Palette.light]: string };
 
-export const Fonts = Platform.select({
-  ios: {
-    /** iOS `UIFontDescriptorSystemDesignDefault` */
-    sans: 'system-ui',
-    /** iOS `UIFontDescriptorSystemDesignSerif` */
-    serif: 'ui-serif',
-    /** iOS `UIFontDescriptorSystemDesignRounded` */
-    rounded: 'ui-rounded',
-    /** iOS `UIFontDescriptorSystemDesignMonospaced` */
-    mono: 'ui-monospace',
-  },
-  default: {
-    sans: 'normal',
-    serif: 'serif',
-    rounded: 'normal',
-    mono: 'monospace',
-  },
-  web: {
-    sans: 'var(--font-display)',
-    serif: 'var(--font-serif)',
-    rounded: 'var(--font-rounded)',
-    mono: 'var(--font-mono)',
-  },
-});
-
-export const Spacing = {
-  half: 2,
-  one: 4,
-  two: 8,
-  three: 16,
-  four: 24,
-  five: 32,
-  six: 64,
+export const Fonts = {
+  regular: 'Inter_400Regular',
+  medium: 'Inter_500Medium',
+  semibold: 'Inter_600SemiBold',
+  bold: 'Inter_700Bold',
+  numMedium: 'SpaceGrotesk_500Medium',
+  numBold: 'SpaceGrotesk_700Bold',
 } as const;
 
-export const BottomTabInset = Platform.select({ ios: 50, android: 80 }) ?? 0;
-export const MaxContentWidth = 800;
+export const Space = { xs: 4, sm: 8, md: 12, lg: 16, xl: 24, xxl: 32 } as const;
+export const Radius = { sm: 8, md: 14, lg: 20, pill: 999 } as const;
+
+/** Colour for a category's bar given its status. */
+export function statusColour(c: Colours, status: 'none' | 'ok' | 'warning' | 'over', base: string) {
+  if (status === 'over') return c.over;
+  if (status === 'warning') return c.warning;
+  return base;
+}
