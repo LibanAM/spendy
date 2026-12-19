@@ -50,7 +50,8 @@ for (const a of accounts) {
   let inn = 0;
   for (const t of txns) {
     const amt = Number(t.amount);
-    amt < 0 ? (out += -amt) : (inn += amt);
+    if (amt < 0) out += -amt;
+    else inn += amt;
     const name = t.enrichment?.merchant_name || t.counterparty || t.description;
     const cat = t.enrichment?.category ?? '';
     console.log(`  ${t.booking_date}  ${(amt < 0 ? '-' : '+') + gbp(Math.abs(amt)).padStart(10)}  ${String(name).slice(0, 34).padEnd(34)} ${cat}${t.pending ? ' (pending)' : ''}`);
