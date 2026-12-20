@@ -89,7 +89,7 @@ anything unique, such as `com.<yourname>.spendy`.
 npm install -g supabase
 supabase login
 supabase link --project-ref <your-project-ref>
-supabase db push                       # creates tables, security rules, schedule
+supabase db push --remote              # creates tables, security rules, schedule
 supabase secrets set ENDUTE_API_KEY=edk_... SYNC_SECRET=<long random text>
 supabase functions deploy sync --no-verify-jwt
 supabase functions deploy endute-webhook --no-verify-jwt
