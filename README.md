@@ -135,9 +135,9 @@ eas submit --platform ios
 - **Money in** is shown for information and never raises a budget.
 - **Transfers** between your own accounts (equal and opposite, within 2 days)
   don't count as spending. You can mark or unmark any transaction.
-- **Categorising**: your own rules first ("always use this for Tesco"), then a
-  starter list of UK merchants, then Endute's category, then the card's merchant
-  code, else Other.
+- **Categorising**: your own rules first ("always use this for Tesco"), then
+  Endute's category (for example "Food & Dining > Groceries"), then a starter
+  list of UK merchants, then the card's merchant code, else Other.
 - **Alerts**: once per category per level per week.
 
 ## Checks

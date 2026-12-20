@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 
 import { detectTransfers, summariseWeek } from '../supabase/functions/_shared/budget.ts';
-import { categorise, ruleKeyFor } from '../supabase/functions/_shared/categorise.ts';
+import { categorise, fromEnrichment, ruleKeyFor } from '../supabase/functions/_shared/categorise.ts';
 import { weekStart } from '../supabase/functions/_shared/week.ts';
 
 // Weeks start on Monday.
@@ -52,5 +52,33 @@ assert.equal(categorise({ description: 'XYZ LTD', merchant_category_code: '5812'
 assert.equal(categorise({ description: 'SALARY ACME', amount: 2000 }, [], known), 'income');
 assert.equal(categorise({ description: 'MYSTERY', amount: -1 }, [], known), 'other');
 assert.equal(ruleKeyFor({ description: 'PRET A MANGER 4471 *123', amount: -4 }), 'pret a manger');
+
+// Endute's "Parent > Child" categories, from the sandbox bank (20 Dec 2026).
+const endute: [string, string][] = [
+  ['Food & Dining > Groceries', 'groceries'],
+  ['Food & Dining > Coffee Shops', 'eating_out'],
+  ['Food & Dining > Restaurants & Dining Out', 'eating_out'],
+  ['Food & Dining > Takeaway / Fast Food', 'eating_out'],
+  ['Transportation > Fuel', 'transport'],
+  ['Bills & Utilities > Gas & Electricity', 'bills'],
+  ['Bills & Utilities > Internet', 'bills'],
+  ['Bills & Utilities > Water & Sewer', 'bills'],
+  ['Taxes > Council Tax', 'bills'],
+  ['Insurance > Auto', 'bills'],
+  ['Subscriptions > Streaming & Media', 'subscriptions'],
+  ['Subscriptions > Fitness & Sports', 'subscriptions'],
+  ['Shopping > Clothing', 'shopping'],
+  ['Shopping > General / Online', 'shopping'],
+  ['Shopping > Electronics', 'shopping'],
+  ['Shopping > Home Goods', 'shopping'],
+  ['Home & Garden > Furniture', 'shopping'],
+];
+for (const [label, want] of endute) assert.equal(fromEnrichment(label), want, label);
+assert.equal(fromEnrichment('Something > Unknown'), null);
+// Endute's category beats the keyword list, your own rules beat both.
+assert.equal(categorise({ description: 'BOOTS', merchant_name: 'Boots', enrichment_category: 'Shopping > General / Online', amount: -7.67 }, [], known), 'shopping');
+assert.equal(categorise({ description: 'BOOTS', merchant_name: 'Boots', enrichment_category: 'Shopping > General / Online', amount: -7.67 }, [{ match: 'boots', category_id: 'pets' }], known), 'pets');
+// Refunds and salary are money in, whatever Endute calls them.
+assert.equal(categorise({ description: 'EDF', enrichment_category: 'Other Income > Reimbursement', amount: 7.76 }, [], known), 'income');
 
 console.log('All shared checks passed.');

@@ -1,9 +1,9 @@
 // Categorisation, shared by the app and the sync job.
 // Order (first match wins):
 //   1. the user's own rules (learned when they recategorise)
-//   2. built-in UK merchant keywords
-//   3. Endute's enrichment category, mapped to ours
-//   4. 'other'
+//   2. Endute's enrichment category, mapped to ours
+//   3. built-in UK merchant keywords (for anything Endute couldn't label)
+//   4. the card's merchant category code, else 'other'
 
 export type CategoryId = string;
 
@@ -69,31 +69,57 @@ const MERCHANT_KEYWORDS: Record<CategoryId, string[]> = {
   ],
 };
 
-// Endute enrichment categories are free text; map the common ones (guess).
+// Endute enrichment categories look like "Food & Dining > Groceries".
+// Match the full path first, then the part after ">", then the part before.
 const ENRICHMENT_MAP: Record<string, CategoryId> = {
+  // Full paths and sub-categories
+  'food & dining > groceries': 'groceries',
   groceries: 'groceries',
   supermarkets: 'groceries',
+  'subscriptions > fitness & sports': 'subscriptions',
+  'health & fitness > gym': 'subscriptions',
+  pharmacy: 'health',
+  'council tax': 'bills',
+  // Top-level groups
+  'food & dining': 'eating_out',
   'food & drink': 'eating_out',
   restaurants: 'eating_out',
-  'eating out': 'eating_out',
-  takeaway: 'eating_out',
-  coffee: 'eating_out',
+  'restaurants & dining out': 'eating_out',
+  'coffee shops': 'eating_out',
+  'takeaway / fast food': 'eating_out',
+  transportation: 'transport',
   transport: 'transport',
   travel: 'transport',
   fuel: 'transport',
+  'auto & transport': 'transport',
+  'bills & utilities': 'bills',
   bills: 'bills',
   utilities: 'bills',
-  housing: 'bills',
+  taxes: 'bills',
   insurance: 'bills',
+  housing: 'bills',
+  'rent & mortgage': 'bills',
   subscriptions: 'subscriptions',
   entertainment: 'entertainment',
   leisure: 'entertainment',
   health: 'health',
+  'health & fitness': 'health',
   'health & beauty': 'health',
+  'personal care': 'health',
   shopping: 'shopping',
+  'home & garden': 'shopping',
   retail: 'shopping',
   clothing: 'shopping',
 };
+
+export function fromEnrichment(category: string | null | undefined): CategoryId | null {
+  if (!category) return null;
+  const full = category.toLowerCase().replace(/\s+/g, ' ').trim();
+  const parts = full.split('>').map((p) => p.trim());
+  const child = parts[parts.length - 1];
+  const parent = parts[0];
+  return ENRICHMENT_MAP[full] ?? ENRICHMENT_MAP[child] ?? ENRICHMENT_MAP[parent] ?? null;
+}
 
 // A few merchant category codes (ISO 18245) as a last hint.
 function fromMCC(mcc: string | null | undefined): CategoryId | null {
@@ -136,14 +162,16 @@ export function categorise(
   // Money in is never spending; it is shown for information only.
   if (t.amount > 0) return 'income';
 
-  // 2. Built-in merchant keywords.
+  // 2. Endute's own category, when it maps to one of ours.
+  const e = fromEnrichment(t.enrichment_category);
+  if (e) return e;
+
+  // 3. Built-in merchant keywords.
   for (const [cat, words] of Object.entries(MERCHANT_KEYWORDS)) {
     if (words.some((w) => text.includes(w))) return cat;
   }
 
-  // 3. Endute's enrichment category, then the merchant category code.
-  const e = t.enrichment_category?.toLowerCase().trim();
-  if (e && ENRICHMENT_MAP[e]) return ENRICHMENT_MAP[e];
+  // 4. The card's merchant category code.
   const m = fromMCC(t.merchant_category_code);
   if (m) return m;
 
