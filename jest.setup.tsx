@@ -31,3 +31,17 @@ jest.mock('expo-router', () => {
     DefaultTheme: { dark: false },
   };
 });
+
+jest.mock('expo-splash-screen', () => ({
+  preventAutoHideAsync: jest.fn(() => Promise.resolve()),
+  hideAsync: jest.fn(() => Promise.resolve()),
+}));
+
+// React Native warns that InputAccessoryView is on its way out; the Done bar still works, so keep test output quiet.
+const realWarn = console.warn;
+jest.spyOn(console, 'warn').mockImplementation((...args: unknown[]) => {
+  if (String(args[0]).includes('InputAccessoryView is deprecated')) return;
+  realWarn(...args);
+});
+
+jest.mock('react-native-safe-area-context', () => require('react-native-safe-area-context/jest/mock').default);

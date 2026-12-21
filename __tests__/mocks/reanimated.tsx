@@ -29,6 +29,7 @@ export const FadeOut = chain;
 export { useSharedValue };
 export const useAnimatedStyle = (fn: () => object) => fn();
 export const useReducedMotion = () => (globalThis as any).__reduceMotion === true;
-export const withTiming = (to: unknown) => to;
+// Tests can set globalThis.__timingValue to make every animation land part-way.
+export const withTiming = (to: unknown) => ((globalThis as any).__timingValue ?? to);
 export const withDelay = (_ms: number, v: unknown) => v;
 export const withRepeat = (v: unknown) => v;
