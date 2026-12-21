@@ -1,0 +1,33 @@
+// Shared test setup: native modules that don't exist in the test environment.
+jest.mock('@react-native-async-storage/async-storage', () =>
+  require('@react-native-async-storage/async-storage/jest/async-storage-mock'),
+);
+
+// Animations: values change at once, so screens can be checked in tests.
+jest.mock('react-native-reanimated', () => require('./__tests__/mocks/reanimated'));
+
+// Haptics and SF Symbols only exist on a real iPhone.
+jest.mock('expo-haptics', () => ({
+  impactAsync: jest.fn(() => Promise.resolve()),
+  ImpactFeedbackStyle: { Light: 'light' },
+}));
+jest.mock('expo-symbols', () => {
+  const { View } = require('react-native');
+  return { SymbolView: (props: object) => <View testID="symbol" {...props} /> };
+});
+
+// Navigation: record where the app tries to go; tests set globalThis.__params for the open screen.
+jest.mock('expo-router', () => {
+  const { View } = require('react-native');
+  const router = { push: jest.fn(), back: jest.fn(), replace: jest.fn(), dismissTo: jest.fn(), navigate: jest.fn() };
+  const Stack: any = ({ children }: { children?: React.ReactNode }) => <View testID="stack">{children}</View>;
+  Stack.Screen = (props: object) => <View testID="stack-screen" {...props} />;
+  return {
+    router,
+    Stack,
+    useLocalSearchParams: () => (globalThis as any).__params ?? {},
+    ThemeProvider: ({ children }: { children?: React.ReactNode }) => <>{children}</>,
+    DarkTheme: { dark: true },
+    DefaultTheme: { dark: false },
+  };
+});

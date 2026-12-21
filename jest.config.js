@@ -2,7 +2,7 @@
 // shared code; the build check (and the deploy) fail below that.
 module.exports = {
   preset: 'jest-expo',
-  setupFilesAfterEnv: ['<rootDir>/jest.setup.ts'],
+  setupFilesAfterEnv: ['<rootDir>/jest.setup.tsx'],
   testMatch: ['<rootDir>/__tests__/**/*-test.{ts,tsx}'],
   moduleNameMapper: {
     '^@/assets/(.*)$': '<rootDir>/assets/$1',

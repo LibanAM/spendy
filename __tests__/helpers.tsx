@@ -1,5 +1,5 @@
 // Test helpers: a chainable fake Supabase client and a way to read the store.
-import { act, render } from '@testing-library/react-native';
+import { act, fireEvent, render } from '@testing-library/react-native';
 import type { ReactNode } from 'react';
 import { createElement } from 'react';
 
@@ -72,3 +72,15 @@ export async function renderStore(children?: ReactNode) {
 }
 
 export const flush = () => act(async () => { await new Promise((r) => setTimeout(r, 0)); });
+
+/** Puts a finger down on a pressable and leaves it there, so its "pressed" look is rendered. */
+export async function hold(el: Parameters<typeof fireEvent>[0]) {
+  const touch = { touches: [], changedTouches: [], target: 1, timestamp: 1, identifier: 1, pageX: 0, pageY: 0, locationX: 0, locationY: 0 };
+  await fireEvent(el, 'responderGrant', {
+    nativeEvent: touch,
+    persist() {},
+    currentTarget: 1,
+    touchHistory: { touchBank: [], numberActiveTouches: 0, indexOfSingleActiveTouch: -1, mostRecentTimeStamp: 0 },
+  });
+  await new Promise((r) => setTimeout(r, 0));
+}
