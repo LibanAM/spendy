@@ -55,7 +55,8 @@
     "ios": "expo start --ios",
     "web": "expo start --web",
     "lint": "expo lint",
-    "ship": "eas build --platform ios --profile production --auto-submit"
+    "ship": "eas build --platform ios --profile production --auto-submit",
+    "test": "jest --coverage"
   },
   "private": true,
   "overrides": {

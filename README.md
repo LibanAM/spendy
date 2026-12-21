@@ -169,5 +169,5 @@ tab. If one fails, `scripts/update.ps1` does the Supabase part from your PC.
 ```powershell
 npx tsc --noEmit            # types
 npx eslint .                # lint
-node scripts/test-shared.mts  # budget maths
+npm test                     # unit tests; coverage must stay at 100%
 ```
