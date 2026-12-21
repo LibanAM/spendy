@@ -146,6 +146,14 @@ export function ruleKeyFor(t: CategorisableTxn): string {
   return base.replace(/\s+\d[\d\s*/-]*$/, '').replace(/\s+/g, ' ').slice(0, 40);
 }
 
+/** True when `word` appears in `text` starting at a word boundary, so "tfl" no longer matches inside "netflix". */
+function startsWord(text: string, word: string): boolean {
+  for (let i = text.indexOf(word); i !== -1; i = text.indexOf(word, i + 1)) {
+    if (i === 0 || !/[a-z0-9]/.test(text[i - 1])) return true;
+  }
+  return false;
+}
+
 export function categorise(
   t: CategorisableTxn,
   rules: Rule[],
@@ -168,7 +176,7 @@ export function categorise(
 
   // 3. Built-in merchant keywords.
   for (const [cat, words] of Object.entries(MERCHANT_KEYWORDS)) {
-    if (words.some((w) => text.includes(w))) return cat;
+    if (words.some((w) => startsWord(text, w))) return cat;
   }
 
   // 4. The card's merchant category code.
