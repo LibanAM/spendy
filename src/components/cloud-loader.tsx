@@ -4,9 +4,10 @@
 
 import * as SplashScreen from 'expo-splash-screen';
 import { useEffect, useState } from 'react';
-import { Image, Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import { Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import Animated, {
   Easing,
+  FadeIn,
   FadeOut,
   useAnimatedStyle,
   useReducedMotion,
@@ -20,6 +21,8 @@ import { Fonts, Radius } from '@/constants/theme';
 import { useColours } from '@/hooks/use-theme';
 
 const MIN_SHOW_MS = 1800;
+/** Must match imageWidth for expo-splash-screen in app.json. */
+const MARK = 200;
 
 export function CloudLoader({ ready, onDone }: { ready: boolean; onDone: () => void }) {
   const c = useColours();
@@ -45,10 +48,18 @@ export function CloudLoader({ ready, onDone }: { ready: boolean; onDone: () => v
 
   const barStyle = useAnimatedStyle(() => ({ width: `${progress.value * 100}%` }));
 
+  // The mark drifts gently up and down, like it's floating on the clouds.
+  const float = useSharedValue(0);
+  useEffect(() => {
+    if (reduce) return;
+    float.set(withRepeat(withTiming(1, { duration: 1800, easing: Easing.inOut(Easing.sin) }), -1, true));
+  }, [float, reduce]);
+  const markStyle = useAnimatedStyle(() => ({ transform: [{ translateY: -float.value * 8 }] }));
+
   return (
     <Animated.View exiting={FadeOut.duration(400)} style={[StyleSheet.absoluteFill, { zIndex: 1000 }]}>
       <Pressable
-        style={[StyleSheet.absoluteFill, { backgroundColor: c.skyBottom, experimental_backgroundImage: `linear-gradient(180deg, ${c.skyTop}, ${c.skyBottom})` }]}
+        style={[StyleSheet.absoluteFill, { backgroundColor: c.skyTop }]}
         onPress={() => ready && onDone()}
         accessibilityLabel="Spendy is loading your week. Tap to skip when ready.">
         <Cloud colour={c.cloud} top={height * 0.12} size={1.1} duration={26000} delay={0} width={width} still={reduce} />
@@ -56,21 +67,26 @@ export function CloudLoader({ ready, onDone }: { ready: boolean; onDone: () => v
         <Cloud colour={c.cloud} top={height * 0.62} size={0.9} duration={30000} delay={-6000} width={width} still={reduce} />
         <Cloud colour={c.cloud} top={height * 0.76} size={1.3} duration={40000} delay={-22000} width={width} still={reduce} />
 
-        <View style={styles.centre}>
-          <View style={styles.coinField} pointerEvents="none">
+        {/* Same mark, size and spot as the native splash, so launch flows straight in. */}
+        <View pointerEvents="none" style={[styles.markWrap, { left: width / 2 - MARK / 2, top: height / 2 - MARK / 2 }]}>
+          <View style={styles.coinField}>
             {COINS.map((coin, i) => (
               <Coin key={i} {...coin} colour={c.gold} still={reduce} />
             ))}
           </View>
-          <View style={[styles.icon, { shadowColor: c.accent }]}>
-            <Image source={require('@/assets/images/logo.png')} style={styles.logo} accessibilityIgnoresInvertColors />
-          </View>
+          <Animated.Image
+            source={require('@/assets/images/logo-mark.png')}
+            style={[styles.mark, markStyle]}
+            accessibilityIgnoresInvertColors
+          />
+        </View>
+        <Animated.View entering={reduce ? undefined : FadeIn.delay(150).duration(500)} style={[styles.textBlock, { top: height / 2 + MARK / 2 + 4 }]}>
           <Text style={[styles.brand, { color: c.text }]}>Spendy</Text>
-          <Text style={[styles.title, { color: c.textMuted }]}>Getting your week ready</Text>
+          <Text style={[styles.title, { color: c.textMuted }]}>Getting your month ready</Text>
           <View style={[styles.track, { backgroundColor: c.track }]}>
             <Animated.View style={[styles.fill, { backgroundColor: c.accent }, barStyle]} />
           </View>
-        </View>
+        </Animated.View>
       </Pressable>
     </Animated.View>
   );
@@ -137,16 +153,13 @@ function Cloud({ colour, top, size, duration, delay, width, still }: { colour: s
 }
 
 const styles = StyleSheet.create({
-  centre: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 22 },
-  coinField: { position: 'absolute', width: 1, height: 1, top: '50%', marginTop: -60, alignItems: 'center', justifyContent: 'center' },
+  markWrap: { position: 'absolute', width: MARK, height: MARK, alignItems: 'center', justifyContent: 'center' },
+  mark: { width: MARK, height: MARK },
+  coinField: { position: 'absolute', width: 1, height: 1, top: MARK / 2, left: MARK / 2, alignItems: 'center', justifyContent: 'center' },
   coin: { position: 'absolute', alignItems: 'center', justifyContent: 'center', borderWidth: 1.5, borderColor: '#C98A0B' },
-  icon: {
-    width: 96, height: 96, borderRadius: 28, alignItems: 'center', justifyContent: 'center',
-    shadowOpacity: 0.35, shadowRadius: 24, shadowOffset: { width: 0, height: 10 },
-  },
-  logo: { width: 96, height: 96, borderRadius: 22 },
-  brand: { fontFamily: Fonts.numBold, fontSize: 30, marginBottom: -14 },
-  title: { fontFamily: Fonts.medium, fontSize: 16 },
-  track: { width: 180, height: 6, borderRadius: Radius.pill, overflow: 'hidden' },
+  textBlock: { position: 'absolute', left: 0, right: 0, alignItems: 'center', gap: 10 },
+  brand: { fontFamily: Fonts.numBold, fontSize: 30 },
+  title: { fontFamily: Fonts.medium, fontSize: 16, marginTop: -6 },
+  track: { width: 180, height: 6, borderRadius: Radius.pill, overflow: 'hidden', marginTop: 8 },
   fill: { height: '100%', borderRadius: Radius.pill },
 });
