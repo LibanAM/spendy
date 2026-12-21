@@ -1,6 +1,6 @@
 import { StyleSheet, View } from 'react-native';
 
-import type { WeekSummary } from '@shared/budget';
+import type { PeriodSummary } from '@shared/budget';
 
 import { Radius, Space } from '@/constants/theme';
 import { useColours } from '@/hooks/use-theme';
@@ -8,7 +8,7 @@ import { money } from '@/lib/money';
 
 import { Bar, Num, Txt } from './ui';
 
-export function SummaryCard({ s }: { s: WeekSummary }) {
+export function SummaryCard({ s, label }: { s: PeriodSummary; label?: string }) {
   const c = useColours();
   const budgeted = s.categories.filter((r) => r.budget != null);
   const spentInBudgets = budgeted.reduce((a, r) => a + r.spent, 0);
@@ -17,7 +17,7 @@ export function SummaryCard({ s }: { s: WeekSummary }) {
   const ratio = s.total_budget ? spentInBudgets / s.total_budget : 0;
   return (
     <View style={[styles.card, { backgroundColor: c.summary }]}>
-      <Txt size={13} style={{ color: c.summaryMuted }} weight="medium">Spent this week</Txt>
+      <Txt size={13} style={{ color: c.summaryMuted }} weight="medium">{label ?? (s.kind === 'month' ? 'Spent this month' : 'Spent this week')}</Txt>
       <Num size={40} tone="inverse" style={{ marginTop: 2 }}>{money(s.money_out)}</Num>
       <View style={{ marginTop: Space.md, marginBottom: Space.sm }}>
         <Bar ratio={ratio} colour={ratio > 1 ? c.over : '#3CC3B2'} track={c.summaryTrack} height={10} />

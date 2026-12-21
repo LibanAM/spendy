@@ -7,6 +7,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 
 import { ruleKeyFor } from '@shared/categorise';
+import { addMonths, monthStart, todayLondon } from '@shared/week';
 
 import { DEFAULT_CATEGORIES, slugify } from './categories';
 import { SAMPLE_ACCOUNTS, buildSampleTransactions } from './sample-data';
@@ -36,7 +37,7 @@ interface Store {
   syncing: boolean;
   error: string | null;
   setBudget(categoryId: string, amount: number | null): Promise<void>;
-  addCategory(input: { name: string; emoji: string; color: string; weekly_budget: number | null }): Promise<Category>;
+  addCategory(input: { name: string; emoji: string; color: string; monthly_budget: number | null }): Promise<Category>;
   updateCategory(id: string, patch: Partial<Pick<Category, 'name' | 'emoji' | 'color' | 'spread_monthly'>>): Promise<void>;
   deleteCategory(id: string): Promise<void>;
   recategorise(txnId: string, categoryId: string, remember: boolean): Promise<void>;
@@ -74,7 +75,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 
   const loadSample = useCallback(async () => {
     const raw = await AsyncStorage.getItem(LOCAL_KEY);
-    if (raw) local.current = { ...local.current, ...JSON.parse(raw) };
+    if (raw) local.current = upgradeLocal({ ...local.current, ...JSON.parse(raw) });
     const l = local.current;
     const txns = buildSampleTransactions().map((t) => ({ ...t, ...l.overrides[t.id] }));
     setCategories(l.categories);
@@ -87,7 +88,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 
   const loadLive = useCallback(async () => {
     if (!supabase) return;
-    const since = new Date(Date.now() - 1000 * 60 * 60 * 24 * 7 * 9).toISOString().slice(0, 10);
+    // Six calendar months: enough for the monthly trend charts.
+    const since = monthStart(addMonths(todayLondon(), -5));
     const [c, t, a, r, s, run] = await Promise.all([
       supabase.from('categories').select('*').order('sort'),
       supabase
@@ -103,7 +105,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     ]);
     const err = c.error ?? t.error ?? a.error ?? r.error ?? s.error;
     if (err) throw new Error(err.message);
-    setCategories((c.data ?? []).map((x) => ({ ...x, weekly_budget: x.weekly_budget == null ? null : Number(x.weekly_budget) })));
+    setCategories((c.data ?? []).map((x) => ({ ...x, monthly_budget: x.monthly_budget == null ? null : Number(x.monthly_budget) })));
     setTransactions(
       (t.data ?? []).map((x) => ({
         id: x.id,
@@ -168,16 +170,16 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 
   const setBudget = useCallback<Store['setBudget']>(
     async (categoryId, amount) => {
-      const next = categories.map((c) => (c.id === categoryId ? { ...c, weekly_budget: amount } : c));
+      const next = categories.map((c) => (c.id === categoryId ? { ...c, monthly_budget: amount } : c));
       setCategories(next);
-      if (live) await check(live.from('categories').update({ weekly_budget: amount }).eq('id', categoryId));
+      if (live) await check(live.from('categories').update({ monthly_budget: amount }).eq('id', categoryId));
       else await saveLocal({ categories: next });
     },
     [categories, live, saveLocal],
   );
 
   const addCategory = useCallback<Store['addCategory']>(
-    async ({ name, emoji, color, weekly_budget }) => {
+    async ({ name, emoji, color, monthly_budget }) => {
       let id = slugify(name);
       const taken = new Set([...categories.map((c) => c.id), 'income', 'transfer']);
       for (let i = 2; taken.has(id); i++) id = `${slugify(name)}_${i}`;
@@ -186,7 +188,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         name: name.trim(),
         emoji,
         color,
-        weekly_budget,
+        monthly_budget,
         spread_monthly: false,
         sort: Math.max(...categories.map((c) => c.sort), 0) + 1,
         builtin: false,
@@ -320,6 +322,17 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   );
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
+}
+
+/** Phones that saved weekly budgets before the switch to monthly: convert them (× 52 ÷ 12). */
+function upgradeLocal(l: LocalState): LocalState {
+  const categories = l.categories.map((c) => {
+    const old = (c as Category & { weekly_budget?: number | null }).weekly_budget;
+    if (c.monthly_budget !== undefined || old === undefined) return c;
+    const { weekly_budget: _drop, ...rest } = c as Category & { weekly_budget?: number | null };
+    return { ...rest, monthly_budget: old == null ? null : Math.round((old * 52) / 12) };
+  });
+  return { ...l, categories };
 }
 
 /** The sync explains a refusal in its JSON body; show that, not "non-2xx status". */

@@ -1,6 +1,6 @@
-// Made-up transactions for the last six weeks so the app is usable before a
+// Made-up transactions for the last six months so the app is usable before a
 // bank is linked. Nothing here is real data.
-import { addDays, todayLondon, weekStart } from '@shared/week';
+import { addDays, addMonths, monthStart, todayLondon, weekStart } from '@shared/week';
 
 import type { Account, Transaction } from './types';
 
@@ -30,7 +30,7 @@ const WEEKLY: Seed[] = [
   [6, 'acc_monzo', 'Lidl', -11.8, 'groceries', 'lidl.co.uk'],
 ];
 
-// Extra one-offs, by week index (0 = this week, 1 = last week, …).
+// Extra one-offs, by week index (0 = this week, 1 = last week, …), repeating every 6 weeks.
 const EXTRAS: Record<number, Seed[]> = {
   0: [
     [1, 'acc_amex', 'Boots', -9.49, 'health', 'boots.com'],
@@ -68,7 +68,7 @@ const MONTHLY: Seed[] = [
 
 export function buildSampleTransactions(today = todayLondon()): Transaction[] {
   const thisWeek = weekStart(today);
-  const from = addDays(thisWeek, -7 * 5);
+  const from = monthStart(addMonths(today, -5));
   const out: Transaction[] = [];
   let n = 0;
   const push = (date: string, [, account, merchant, amount, category, domain]: Seed, isTransfer = false) => {
@@ -87,9 +87,9 @@ export function buildSampleTransactions(today = todayLondon()): Transaction[] {
     });
   };
 
-  for (let w = 0; w < 6; w++) {
+  for (let w = 0; addDays(thisWeek, -7 * w + 6) >= from; w++) {
     const monday = addDays(thisWeek, -7 * w);
-    for (const s of [...WEEKLY, ...(EXTRAS[w] ?? [])]) push(addDays(monday, s[0]), s);
+    for (const s of [...WEEKLY, ...(EXTRAS[w % 6] ?? [])]) push(addDays(monday, s[0]), s);
     // Monthly top-up from Lloyds to Monzo (a transfer, excluded from spending).
     if (w % 2 === 0) {
       const d = addDays(monday, 0);
@@ -97,8 +97,8 @@ export function buildSampleTransactions(today = todayLondon()): Transaction[] {
       push(d, [0, 'acc_monzo', 'From Lloyds', 150, 'transfer'], true);
     }
   }
-  // Monthly items over the last two months.
-  for (let m = 0; m < 3; m++) {
+  // Monthly items over the last six months.
+  for (let m = 0; m < 6; m++) {
     const [y, mo] = today.split('-').map(Number);
     const base = new Date(Date.UTC(y, mo - 1 - m, 1));
     for (const s of MONTHLY) {

@@ -8,10 +8,10 @@
 
 import { createClient, type SupabaseClient } from 'npm:@supabase/supabase-js@2';
 
-import { detectTransfers, summariseWeek, type BudgetCategory } from '../_shared/budget.ts';
+import { detectTransfers, summariseMonth, type BudgetCategory } from '../_shared/budget.ts';
 import { categorise, type Rule } from '../_shared/categorise.ts';
 import { enduteClient } from '../_shared/endute.ts';
-import { addDays, todayLondon, weekStart } from '../_shared/week.ts';
+import { addDays, monthStart, todayLondon } from '../_shared/week.ts';
 
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL')!;
 const SERVICE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
@@ -19,7 +19,7 @@ const ENDUTE_API_KEY = Deno.env.get('ENDUTE_API_KEY')!;
 const SYNC_SECRET = Deno.env.get('SYNC_SECRET')!;
 const OWNER_USER_ID = Deno.env.get('OWNER_USER_ID')!;
 
-const FIRST_SYNC_DAYS = 56; // eight weeks of history on the first run
+const FIRST_SYNC_DAYS = 90; // about three months of history on the first run
 const OVERLAP_DAYS = 10; // re-read recent days so late-settling items aren't missed
 
 Deno.serve(async (req) => {
@@ -82,7 +82,7 @@ export async function sync(db: SupabaseClient, userId: string) {
   // Rules and categories for categorising.
   const [{ data: rules }, { data: cats }] = await Promise.all([
     db.from('rules').select('match, category_id').eq('user_id', userId),
-    db.from('categories').select('id, name, spread_monthly, weekly_budget').eq('user_id', userId),
+    db.from('categories').select('id, name, spread_monthly, monthly_budget').eq('user_id', userId),
   ]);
   const known = new Set<string>([...(cats ?? []).map((c) => c.id), 'income', 'transfer']);
 
@@ -165,14 +165,14 @@ export async function sync(db: SupabaseClient, userId: string) {
   const toMark = (recent ?? []).filter((t) => !t.transfer_locked && !t.is_transfer && transferIds.has(t.id)).map((t) => t.id);
   if (toMark.length) await db.from('transactions').update({ is_transfer: true, category_id: 'transfer' }).in('id', toMark);
 
-  // 5. Budgets and alerts for this week.
+  // 5. Budgets and alerts for this month.
   const alerts = await checkBudgets(db, userId, today, (cats ?? []) as BudgetCategory[]);
 
   return { accounts: accounts.length, newTransactions, transfersMarked: toMark.length, alerts };
 }
 
 async function checkBudgets(db: SupabaseClient, userId: string, today: string, cats: BudgetCategory[]) {
-  const start = weekStart(today);
+  const start = monthStart(today);
   const { data: settings } = await db.from('settings').select('*').eq('user_id', userId).maybeSingle();
   const warnAt = Number(settings?.warn_at ?? 0.8);
 
@@ -180,15 +180,15 @@ async function checkBudgets(db: SupabaseClient, userId: string, today: string, c
     .from('transactions')
     .select('id, booking_date, amount, category_id, is_transfer')
     .eq('user_id', userId)
-    .gte('booking_date', addDays(start, -35));
-  const summary = summariseWeek(
+    .gte('booking_date', start);
+  const summary = summariseMonth(
     start,
     (txns ?? []).map((t) => ({ ...t, amount: Number(t.amount) })),
-    cats.map((c) => ({ ...c, weekly_budget: c.weekly_budget == null ? null : Number(c.weekly_budget) })),
+    cats.map((c) => ({ ...c, monthly_budget: c.monthly_budget == null ? null : Number(c.monthly_budget) })),
     warnAt,
   );
 
-  const { data: already } = await db.from('alerts_sent').select('category_id, level').eq('user_id', userId).eq('week_start', start);
+  const { data: already } = await db.from('alerts_sent').select('category_id, level').eq('user_id', userId).eq('period_start', start);
   const sent = new Set((already ?? []).map((a) => `${a.category_id}:${a.level}`));
 
   const messages: { category_id: string; level: 'warning' | 'over'; title: string; body: string }[] = [];
@@ -203,8 +203,8 @@ async function checkBudgets(db: SupabaseClient, userId: string, today: string, c
     const budget = gbp(row.budget!);
     messages.push(
       level === 'over'
-        ? { category_id: row.category_id, level, title: `${cat.name} is over budget`, body: `You've spent ${spent} of your ${budget} weekly budget.` }
-        : { category_id: row.category_id, level, title: `${cat.name} is at ${Math.round(row.ratio! * 100)}%`, body: `${spent} of ${budget} spent this week. ${gbp(row.budget! - row.spent)} left.` },
+        ? { category_id: row.category_id, level, title: `${cat.name} is over budget`, body: `You've spent ${spent} of your ${budget} monthly budget.` }
+        : { category_id: row.category_id, level, title: `${cat.name} is at ${Math.round(row.ratio! * 100)}%`, body: `${spent} of ${budget} spent this month. ${gbp(row.budget! - row.spent)} left.` },
     );
   }
   if (!messages.length) return 0;
@@ -223,7 +223,7 @@ async function checkBudgets(db: SupabaseClient, userId: string, today: string, c
     });
     if (!res.ok) throw new Error(`push failed: ${res.status} ${await res.text()}`);
   }
-  await db.from('alerts_sent').insert(messages.map((m) => ({ user_id: userId, week_start: start, category_id: m.category_id, level: m.level })));
+  await db.from('alerts_sent').insert(messages.map((m) => ({ user_id: userId, period_start: start, category_id: m.category_id, level: m.level })));
   return messages.length;
 }
 

@@ -24,7 +24,7 @@ export default function AddCategory() {
   const save = async () => {
     setSaving(true);
     try {
-      await addCategory({ name, emoji, color: colour, weekly_budget: budget.trim() ? parseMoney(budget) : null });
+      await addCategory({ name, emoji, color: colour, monthly_budget: budget.trim() ? parseMoney(budget) : null });
       router.back();
     } finally {
       setSaving(false);
@@ -52,7 +52,7 @@ export default function AddCategory() {
       />
       {clash && <Txt tone="over" size={12} style={{ marginTop: 4 }}>You already have a category with that name.</Txt>}
 
-      <SectionTitle>Weekly budget (optional)</SectionTitle>
+      <SectionTitle>Monthly budget (optional)</SectionTitle>
       <View style={[styles.input, styles.moneyRow, { backgroundColor: c.surface, borderColor: c.border }]}>
         <Txt tone="muted" size={17}>£</Txt>
         <TextInput

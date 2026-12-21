@@ -56,3 +56,34 @@ export function todayLondon(now: Date = new Date()): ISODate {
 export function daysBetween(a: ISODate, b: ISODate): number {
   return Math.round((toUTC(b).getTime() - toUTC(a).getTime()) / 86_400_000);
 }
+
+/** First day of the calendar month containing `d`. */
+export function monthStart(d: ISODate): ISODate {
+  return d.slice(0, 8) + '01';
+}
+
+/** Last day of the month that starts on `start`. */
+export function monthEnd(start: ISODate): ISODate {
+  return addDays(addMonths(monthStart(start), 1), -1);
+}
+
+export function daysInMonth(d: ISODate): number {
+  const s = monthStart(d);
+  return daysBetween(s, monthEnd(s)) + 1;
+}
+
+/**
+ * The Monday-to-Sunday weeks of a month, clipped to the month so they add up
+ * to it exactly. The first and last can be shorter than 7 days.
+ */
+export function weeksOfMonth(start: ISODate): { from: ISODate; to: ISODate }[] {
+  const first = monthStart(start);
+  const last = monthEnd(first);
+  const out: { from: ISODate; to: ISODate }[] = [];
+  for (let mon = weekStart(first); mon <= last; mon = addDays(mon, 7)) {
+    const from = mon < first ? first : mon;
+    const sun = addDays(mon, 6);
+    out.push({ from, to: sun > last ? last : sun });
+  }
+  return out;
+}

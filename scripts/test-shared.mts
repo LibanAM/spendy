@@ -1,39 +1,67 @@
 // Quick checks for the shared budget maths. Run: node scripts/test-shared.mts
 import assert from 'node:assert/strict';
 
-import { detectTransfers, summariseWeek } from '../supabase/functions/_shared/budget.ts';
+import { detectTransfers, summariseMonth, summariseWeek } from '../supabase/functions/_shared/budget.ts';
 import { categorise, fromEnrichment, ruleKeyFor } from '../supabase/functions/_shared/categorise.ts';
-import { weekStart } from '../supabase/functions/_shared/week.ts';
+import { monthEnd, monthStart, weekStart, weeksOfMonth } from '../supabase/functions/_shared/week.ts';
 
 // Weeks start on Monday.
 assert.equal(weekStart('2026-12-19'), '2026-12-14'); // Saturday → Monday
 assert.equal(weekStart('2026-12-14'), '2026-12-14');
 assert.equal(weekStart('2026-12-20'), '2026-12-14'); // Sunday still same week
 
+// Months and their Monday-to-Sunday weeks, clipped to the month.
+assert.equal(monthStart('2026-12-19'), '2026-12-01');
+assert.equal(monthEnd('2026-02-01'), '2026-02-28');
+assert.deepEqual(weeksOfMonth('2026-12-01'), [
+  { from: '2026-12-01', to: '2026-12-06' }, // Tue–Sun
+  { from: '2026-12-07', to: '2026-12-13' },
+  { from: '2026-12-14', to: '2026-12-20' },
+  { from: '2026-12-21', to: '2026-12-27' },
+  { from: '2026-12-28', to: '2026-12-31' }, // Mon–Thu
+]);
+
 const cats = [
-  { id: 'groceries', name: 'Groceries', spread_monthly: false, weekly_budget: 50 },
-  { id: 'bills', name: 'Bills', spread_monthly: true, weekly_budget: 150 },
+  { id: 'groceries', name: 'Groceries', spread_monthly: false, monthly_budget: 310 },
+  { id: 'bills', name: 'Bills', spread_monthly: true, monthly_budget: 650 },
 ];
 const txns = [
   { id: 'a', booking_date: '2026-12-15', amount: -45, category_id: 'groceries', is_transfer: false },
   { id: 'b', booking_date: '2026-12-01', amount: -600, category_id: 'bills', is_transfer: false },
   { id: 'c', booking_date: '2026-12-16', amount: 2000, category_id: 'income', is_transfer: false },
   { id: 'd', booking_date: '2026-12-16', amount: -100, category_id: 'transfer', is_transfer: true },
-  { id: 'e', booking_date: '2026-12-08', amount: -30, category_id: 'groceries', is_transfer: false }, // last week
+  { id: 'e', booking_date: '2026-12-08', amount: -230, category_id: 'groceries', is_transfer: false },
+  { id: 'f', booking_date: '2026-11-30', amount: -20, category_id: 'groceries', is_transfer: false }, // last month
 ];
-const s = summariseWeek('2026-12-14', txns, cats, 0.8);
-const g = s.categories.find((r) => r.category_id === 'groceries')!;
-const b = s.categories.find((r) => r.category_id === 'bills')!;
-assert.equal(g.spent, 45);
-assert.equal(g.status, 'warning'); // 90% ≥ 80%
-assert.equal(b.spent, 138.46); // £600 × 12 ÷ 52
-assert.equal(b.status, 'warning');
-assert.equal(s.money_in, 2000); // income shown, never added to budgets
-assert.equal(s.total_budget, 200);
 
-// A bill booked more than a month before the week's end no longer counts.
-const later = summariseWeek('2027-01-04', txns, cats, 0.8);
-assert.equal(later.categories.find((r) => r.category_id === 'bills')!.spent, 0);
+// Month: full budgets, every payment counted when it lands.
+const m = summariseMonth('2026-12-19', txns, cats, 0.8);
+const mg = m.categories.find((r) => r.category_id === 'groceries')!;
+const mb = m.categories.find((r) => r.category_id === 'bills')!;
+assert.equal(m.from, '2026-12-01');
+assert.equal(mg.spent, 275);
+assert.equal(mg.budget, 310);
+assert.equal(mg.status, 'warning'); // 89% ≥ 80%
+assert.equal(mb.spent, 600);
+assert.equal(mb.status, 'warning');
+assert.equal(m.money_in, 2000); // shown, never added to budgets
+assert.equal(m.total_budget, 960);
+
+// Week 14–20 Dec: 7/31 of each monthly budget; the £600 bill spread by days.
+const w = summariseWeek('2026-12-14', '2026-12-20', txns, cats, 0.8);
+const wg = w.categories.find((r) => r.category_id === 'groceries')!;
+const wb = w.categories.find((r) => r.category_id === 'bills')!;
+assert.equal(wg.spent, 45);
+assert.equal(wg.budget, 70); // 310 × 7/31
+assert.equal(wb.budget, 146.77); // 650 × 7/31
+assert.equal(wb.spent, 137.99); // 600 × 7 ÷ 30.4375
+assert.equal(w.money_in, 2000);
+
+// Weeks of a month add up to the month for ordinary categories.
+const weeksTotal = weeksOfMonth('2026-12-01')
+  .map((x) => summariseWeek(x.from, x.to, txns, cats, 0.8).categories.find((r) => r.category_id === 'groceries')!.spent)
+  .reduce((p, n) => p + n, 0);
+assert.equal(weeksTotal, 275);
 
 // Transfers: equal and opposite on different accounts within 2 days.
 const t = detectTransfers([
