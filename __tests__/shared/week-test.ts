@@ -1,6 +1,9 @@
 import {
-  addDays, addMonths, daysBetween, daysInMonth, inRange, monthEnd, monthStart, todayLondon, weekEnd, weekStart, weeksOfMonth,
+  addDays, addMonths, daysBetween, daysInMonth, inRange, monthEnd, monthStart, weekEnd, weekStart, weeksOfMonth,
 } from '@shared/week';
+
+// The test setup pins todayLondon for the app; here we want the real one.
+const { todayLondon } = jest.requireActual('@shared/week');
 
 describe('week helpers', () => {
   it('adds days and months', () => {

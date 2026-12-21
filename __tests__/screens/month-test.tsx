@@ -8,7 +8,6 @@ import type { CategoryPeriod, PeriodSummary } from '@shared/budget';
 import { flush, renderStore } from '../helpers';
 
 jest.mock('@/lib/supabase', () => ({ supabase: null, isBackendConfigured: false }));
-jest.mock('@shared/week', () => ({ ...jest.requireActual('@shared/week'), todayLondon: () => '2026-12-21' }));
 
 let mockSummary: PeriodSummary;
 jest.mock('@/hooks/use-period', () => {

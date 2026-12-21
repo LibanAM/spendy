@@ -64,7 +64,7 @@ export default function Budgets() {
   );
 }
 
-function BudgetRow({ cat, spent, status, ratio }: { cat: Category; spent: number; status: 'none' | 'ok' | 'warning' | 'over'; ratio: number | null }) {
+function BudgetRow({ cat, spent, status, ratio }: { cat: Category; spent: number; status: 'none' | 'ok' | 'warning' | 'over'; ratio: number }) {
   const c = useColours();
   const { setBudget } = useStore();
   const [text, setText] = useState(cat.monthly_budget != null ? String(cat.monthly_budget) : '');
@@ -85,7 +85,7 @@ function BudgetRow({ cat, spent, status, ratio }: { cat: Category; spent: number
         <Txt weight="semibold" size={14} numberOfLines={1}>{cat.name}</Txt>
         {cat.monthly_budget != null ? (
           <>
-            <Bar ratio={ratio ?? 0} colour={statusColour(c, status, cat.color)} height={5} />
+            <Bar ratio={ratio} colour={statusColour(c, status, cat.color)} height={5} />
             <Txt size={12} tone="muted">{money(spent)} spent this month</Txt>
           </>
         ) : (

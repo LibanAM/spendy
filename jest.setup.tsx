@@ -19,7 +19,7 @@ jest.mock('expo-symbols', () => {
 // Navigation: record where the app tries to go; tests set globalThis.__params for the open screen.
 jest.mock('expo-router', () => {
   const { View } = require('react-native');
-  const router = { push: jest.fn(), back: jest.fn(), replace: jest.fn(), dismissTo: jest.fn(), navigate: jest.fn() };
+  const router = { push: jest.fn(), back: jest.fn(), replace: jest.fn(), dismissTo: jest.fn(), navigate: jest.fn(), setParams: jest.fn() };
   const Stack: any = ({ children }: { children?: React.ReactNode }) => <View testID="stack">{children}</View>;
   Stack.Screen = (props: object) => <View testID="stack-screen" {...props} />;
   return {
@@ -45,3 +45,6 @@ jest.spyOn(console, 'warn').mockImplementation((...args: unknown[]) => {
 });
 
 jest.mock('react-native-safe-area-context', () => require('react-native-safe-area-context/jest/mock').default);
+
+// "Today" is fixed so tests don't depend on the date they run (the sample data and month screens follow it).
+jest.mock('@shared/week', () => ({ ...jest.requireActual('@shared/week'), todayLondon: jest.fn(() => '2026-12-21') }));
