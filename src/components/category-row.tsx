@@ -1,4 +1,4 @@
-import { Pressable, StyleSheet, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 
 import type { CategoryPeriod } from '@shared/budget';
 
@@ -7,18 +7,18 @@ import { useColours } from '@/hooks/use-theme';
 import { money } from '@/lib/money';
 import type { Category } from '@/lib/types';
 
-import { Bar, EmojiBadge, Num, Txt } from './ui';
+import { Bar, EmojiBadge, Num, PressableScale, Txt } from './ui';
 
 export function CategoryRow({ cat, row, onPress }: { cat: Category; row: CategoryPeriod; onPress?: () => void }) {
   const c = useColours();
   const colour = statusColour(c, row.status, cat.color);
   const left = row.budget != null ? row.budget - row.spent : null;
   return (
-    <Pressable
+    <PressableScale
       onPress={onPress}
       accessibilityRole="button"
       accessibilityLabel={`${cat.name}, ${money(row.spent)} spent${row.budget ? ` of ${money(row.budget)}` : ''}`}
-      style={({ pressed }) => [styles.row, { backgroundColor: pressed ? c.surfaceMuted : 'transparent' }]}>
+      style={styles.row}>
       <EmojiBadge emoji={cat.emoji} colour={cat.color} />
       <View style={{ flex: 1, gap: 6 }}>
         <View style={styles.top}>
@@ -44,7 +44,7 @@ export function CategoryRow({ cat, row, onPress }: { cat: Category; row: Categor
           <Txt size={12} tone="faint">No budget set</Txt>
         )}
       </View>
-    </Pressable>
+    </PressableScale>
   );
 }
 
