@@ -53,6 +53,12 @@ describe('categorise', () => {
     expect(categorise(tx({ description: 'zzz' }), [], known)).toBe('other');
     expect(categorise(tx({ description: 'zzz', merchant_category_code: '1' }), [], known)).toBe('other');
   });
+  it('only matches keywords at the start of a word (Netflix is not TfL)', () => {
+    expect(categorise(tx({ merchant_name: 'NETFLIX.COM' }), [], known)).toBe('subscriptions');
+    expect(categorise(tx({ merchant_name: 'TFL TRAVEL CH' }), [], known)).toBe('transport');
+    expect(categorise(tx({ description: 'xtfl then tfl' }), [], known)).toBe('transport');
+    expect(categorise(tx({ description: 'xtfl only' }), [], known)).toBe('other');
+  });
   it.each([
     ['5422', 'groceries'], ['5499', 'groceries'], ['5812', 'eating_out'], ['4111', 'transport'], ['4121', 'transport'],
     ['5541', 'transport'], ['5542', 'transport'], ['7523', 'transport'], ['4900', 'bills'], ['4814', 'bills'],
