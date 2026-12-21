@@ -43,7 +43,7 @@ export default function CategoryDetail() {
   const today = todayLondon();
   const isCurrent = start === thisMonth;
   const daysLeft = isCurrent ? daysBetween(today, monthEnd(start)) + 1 : null;
-  const txns = transactions.filter((t) => row.txn_ids.includes(t.id)).sort((a, b) => (a.booking_date < b.booking_date ? 1 : -1));
+  const txns = transactions.filter((t) => row.txn_ids.includes(t.id)).sort((a, b) => b.booking_date.localeCompare(a.booking_date));
   const shownTxns = showAll ? txns : txns.slice(0, 5);
   const colour = statusColour(c, row.status, cat.color);
   const left = row.budget != null ? row.budget - row.spent : null;
@@ -53,7 +53,6 @@ export default function CategoryDetail() {
   const overMonths = cat.monthly_budget ? trend.filter((t) => t.spent > cat.monthly_budget!).length : 0;
 
   const save = async () => {
-    if (!editing) return;
     setEditing(false);
     await setBudget(cat.id, draft.trim() === '' ? null : parseMoney(draft));
   };

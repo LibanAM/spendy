@@ -1,0 +1,114 @@
+import {
+  detectTransfers, periodFlow, round2, summariseMonth, summariseWeek, type BudgetCategory, type BudgetTxn,
+} from '@shared/budget';
+
+const cats: BudgetCategory[] = [
+  { id: 'groceries', name: 'Groceries', spread_monthly: false, monthly_budget: 310 },
+  { id: 'bills', name: 'Bills', spread_monthly: true, monthly_budget: 650 },
+  { id: 'fun', name: 'Fun', spread_monthly: false, monthly_budget: null },
+  { id: 'tiny', name: 'Tiny', spread_monthly: false, monthly_budget: 100 },
+  { id: 'big', name: 'Big', spread_monthly: false, monthly_budget: 100 },
+  { id: 'zero', name: 'Zero', spread_monthly: false, monthly_budget: 0 },
+];
+const t = (id: string, booking_date: string, amount: number, category_id: string, is_transfer = false): BudgetTxn => ({
+  id, booking_date, amount, category_id, is_transfer,
+});
+const txns = [
+  t('a', '2026-12-15', -45, 'groceries'),
+  t('b', '2026-12-01', -600, 'bills'),
+  t('c', '2026-12-16', 2000, 'income'),
+  t('d', '2026-12-16', -100, 'transfer', true),
+  t('e', '2026-12-08', -230, 'groceries'),
+  t('f', '2026-11-30', -20, 'groceries'),
+  t('g', '2026-12-10', -50, 'tiny'),
+  t('h', '2026-12-10', -150, 'big'),
+  t('i', '2026-12-11', -5, 'zero'),
+  t('j', '2026-12-12', -7, 'income'), // a refund-ish outflow tagged income: ignored
+  t('k', '2026-12-12', -9, 'transfer'), // tagged transfer without the flag
+  t('l', '2026-12-12', -3, 'fun'),
+];
+
+describe('summariseMonth', () => {
+  const m = summariseMonth('2026-12-19', txns, cats, 0.8);
+  const row = (id: string) => m.categories.find((r) => r.category_id === id)!;
+  it('uses the whole calendar month', () => {
+    expect([m.kind, m.from, m.to]).toEqual(['month', '2026-12-01', '2026-12-31']);
+  });
+  it('counts money in and out, leaving transfers out', () => {
+    expect(m.money_in).toBe(2000);
+    expect(m.money_out).toBe(600 + 45 + 230 + 50 + 150 + 5 + 3);
+    expect(m.bills_out).toBe(0);
+    expect(m.everyday_out).toBe(m.money_out);
+  });
+  it('rates each category', () => {
+    expect(row('groceries').status).toBe('warning');
+    expect(row('groceries').txn_ids).toEqual(['a', 'e']);
+    expect(row('tiny').status).toBe('ok');
+    expect(row('big').status).toBe('over');
+    expect(row('fun').status).toBe('none');
+    expect(row('fun').budget).toBeNull();
+    expect(row('zero').budget).toBe(0);
+    expect(row('zero').ratio).toBeNull();
+    expect(row('bills').monthly_only).toBe(false);
+    expect(m.total_budget).toBe(310 + 650 + 100 + 100);
+  });
+});
+
+describe('summariseWeek', () => {
+  const w = summariseWeek('2026-12-14', '2026-12-20', txns, cats, 0.8);
+  it('shares the budget by days and keeps bills out of weekly budgets', () => {
+    const g = w.categories.find((r) => r.category_id === 'groceries')!;
+    const b = w.categories.find((r) => r.category_id === 'bills')!;
+    expect(w.kind).toBe('week');
+    expect(g.budget).toBe(round2((310 * 7) / 31));
+    expect(g.spent).toBe(45);
+    expect(b.monthly_only).toBe(true);
+    expect(b.budget).toBeNull();
+  });
+  it('lists bills paid in the week', () => {
+    const wb = summariseWeek('2026-12-01', '2026-12-06', txns, cats, 0.8);
+    expect(wb.bills_out).toBe(600);
+    expect(wb.everyday_out).toBe(wb.money_out - 600);
+  });
+});
+
+describe('periodFlow', () => {
+  it('lists money in and out, newest first, adding up to the month', () => {
+    const flowIn = periodFlow(txns, '2026-12-01', '2026-12-31', 'in');
+    const flowOut = periodFlow(txns, '2026-12-01', '2026-12-31', 'out');
+    const m = summariseMonth('2026-12-01', txns, cats, 0.8);
+    expect(flowIn.map((x) => x.id)).toEqual(['c']);
+    expect(-flowOut.reduce((p, x) => p + x.amount, 0)).toBe(m.money_out);
+    expect(flowOut.map((x) => x.booking_date)).toEqual([...flowOut.map((x) => x.booking_date)].sort().reverse());
+  });
+  it('keeps the order of same-day payments and skips out-of-range ones', () => {
+    const same = [t('x', '2026-12-02', -1, 'fun'), t('y', '2026-12-02', -2, 'fun'), t('z', '2026-12-03', -3, 'fun'), t('w', '2027-01-01', -4, 'fun')];
+    expect(periodFlow(same, '2026-12-01', '2026-12-31', 'out').map((x) => x.id)).toEqual(['z', 'x', 'y']);
+  });
+  it('sorts ascending pairs the other way round too', () => {
+    const asc = [t('p', '2026-12-01', -1, 'fun'), t('q', '2026-12-09', -1, 'fun')];
+    expect(periodFlow(asc, '2026-12-01', '2026-12-31', 'out').map((x) => x.id)).toEqual(['q', 'p']);
+  });
+});
+
+describe('detectTransfers', () => {
+  const x = (id: string, account_id: string, booking_date: string, amount: number) => ({ id, account_id, booking_date, amount });
+  it('pairs an outflow with an equal inflow on another account within two days', () => {
+    const found = detectTransfers([
+      x('o', 'a1', '2026-12-10', -100),
+      x('i', 'a2', '2026-12-11', 100),
+      x('same', 'a1', '2026-12-10', 100), // same account: no
+      x('late', 'a2', '2026-12-20', 100), // too late: no
+      x('lone', 'a1', '2026-12-10', -55),
+    ]);
+    expect([...found].sort()).toEqual(['i', 'o']);
+  });
+  it('uses each inflow only once', () => {
+    const found = detectTransfers([
+      x('o1', 'a1', '2026-12-10', -100),
+      x('o2', 'a1', '2026-12-10', -100),
+      x('i', 'a2', '2026-12-10', 100),
+    ]);
+    expect(found.size).toBe(2);
+  });
+});

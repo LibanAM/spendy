@@ -4,6 +4,7 @@
 //  - 'live': reads and writes your Supabase backend, which syncs Endute.
 
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import type { SupabaseClient } from '@supabase/supabase-js';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 
 import { ruleKeyFor } from '@shared/categorise';
@@ -86,22 +87,21 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     setLastSync(null);
   }, []);
 
-  const loadLive = useCallback(async () => {
-    if (!supabase) return;
+  const loadLive = useCallback(async (db: SupabaseClient) => {
     // Six calendar months: enough for the monthly trend charts.
     const since = monthStart(addMonths(todayLondon(), -5));
     const [c, t, a, r, s, run] = await Promise.all([
-      supabase.from('categories').select('*').order('sort'),
-      supabase
+      db.from('categories').select('*').order('sort'),
+      db
         .from('transactions')
         .select('id, account_id, booking_date, amount, description, counterparty, merchant_name, category_id, is_transfer, pending, brand_domain')
         .gte('booking_date', since)
         .order('booking_date', { ascending: false })
         .limit(5000),
-      supabase.from('accounts').select('*'),
-      supabase.from('rules').select('id, match, category_id'),
-      supabase.from('settings').select('*').maybeSingle(),
-      supabase.from('accounts').select('last_synced_at').order('last_synced_at', { ascending: false }).limit(1).maybeSingle(),
+      db.from('accounts').select('*'),
+      db.from('rules').select('id, match, category_id'),
+      db.from('settings').select('*').maybeSingle(),
+      db.from('accounts').select('last_synced_at').order('last_synced_at', { ascending: false }).limit(1).maybeSingle(),
     ]);
     const err = c.error ?? t.error ?? a.error ?? r.error ?? s.error;
     if (err) throw new Error(err.message);
@@ -128,7 +128,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 
   const refresh = useCallback(async () => {
     try {
-      if (supabase && userId) await loadLive();
+      if (supabase && userId) await loadLive(supabase);
       else await loadSample();
       setError(null);
     } catch (e) {

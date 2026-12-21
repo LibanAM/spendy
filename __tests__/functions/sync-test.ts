@@ -1,0 +1,260 @@
+import { makeQuery } from '../helpers';
+
+type Result = { data?: unknown; error?: { message: string } | null };
+type Handler = (req: unknown) => Promise<Response>;
+
+let handler: Handler;
+let log: unknown[][];
+let script: Record<string, Result[]>;
+const getUser = jest.fn();
+const mockEndute = { accounts: jest.fn(), balance: jest.fn(), transactions: jest.fn() };
+jest.mock('@shared/endute', () => ({ enduteClient: () => mockEndute }));
+
+const ENV = { SUPABASE_URL: 'https://x.supabase.co', SUPABASE_SERVICE_ROLE_KEY: 'svc', ENDUTE_API_KEY: 'edk', SYNC_SECRET: 'sync', OWNER_USER_ID: 'owner' };
+
+function load(env: Record<string, string> = ENV) {
+  jest.resetModules();
+  (globalThis as any).Deno = { env: { get: (k: string) => env[k] }, serve: (h: Handler) => { handler = h; } };
+  require('../../supabase/functions/sync/index.ts');
+}
+
+/** Each from(table) call takes the next scripted result for that table; the last one repeats. */
+function installDb() {
+  log = [];
+  (globalThis as any).__db = {
+    from: (table: string) => {
+      const q = script[table] ?? [{ data: [] }];
+      return makeQuery(q.length > 1 ? q.shift()! : q[0], log, table);
+    },
+    auth: { getUser: (...a: unknown[]) => getUser(...a) },
+  };
+}
+
+const req = (headers: Record<string, string> = { 'x-sync-secret': 'sync' }) => ({ headers: { get: (k: string) => headers[k] ?? null } });
+const run = async (headers?: Record<string, string>) => {
+  const res = await handler(req(headers));
+  return { status: res.status, body: await res.json() };
+};
+const calls = (table: string, method: string) => log.filter((l) => l[0] === table && l[1] === method);
+
+const acct = (id: string) => ({ id, institution: 'Bank', name: 'Current', masked_identifier: '••1', account_type: 'current', currency: 'GBP', status: 'active', last_synced_at: null, consent_renewal_due: null });
+const etxn = (id: string, over: Record<string, unknown> = {}) => ({
+  id, booking_date: '2026-12-15', value_date: '2026-12-15', amount: '-10.00', currency: 'GBP', description: 'COSTA', counterparty: null,
+  enrichment: { merchant_name: 'Costa', category: null, brand_domain: 'costa.co.uk', confidence: 1, source: 'x' },
+  merchant_category_code: null, pending: false, ...over,
+});
+
+beforeEach(() => {
+  jest.clearAllMocks();
+  jest.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-12-21T12:00:00Z'));
+  global.fetch = jest.fn(() => Promise.resolve({ ok: true, text: async () => '' })) as unknown as typeof fetch;
+  script = { sync_runs: [{ data: { id: 7 } }] };
+  installDb();
+  load();
+  mockEndute.accounts.mockResolvedValue([]);
+  mockEndute.balance.mockResolvedValue({ account_id: 'a', balance: '5.00', fetched_at: 'now', currency: 'GBP' });
+  mockEndute.transactions.mockResolvedValue([]);
+});
+afterEach(() => { jest.restoreAllMocks(); delete (globalThis as any).Deno; });
+
+describe('who may run the sync', () => {
+  it('accepts the shared secret, and refuses a wrong or unset one', async () => {
+    expect((await run({ 'x-sync-secret': 'sync' })).status).toBe(200);
+    const wrong = await run({ 'x-sync-secret': 'nope' });
+    expect(wrong.status).toBe(401);
+    expect(wrong.body.error).toBe('The sync secret does not match SYNC_SECRET.');
+    load({ ...ENV, SYNC_SECRET: '' });
+    expect((await run({ 'x-sync-secret': 'anything' })).status).toBe(401);
+  });
+
+  it('needs a signed-in user otherwise', async () => {
+    expect((await run({})).body.error).toBe('Not signed in.');
+  });
+
+  it('checks the user token and that they are the owner', async () => {
+    const bearer = { Authorization: 'bearer tok' };
+    getUser.mockResolvedValueOnce({ data: {}, error: { message: 'expired' } });
+    expect((await run(bearer)).body.error).toBe('Your sign-in has expired. Sign out and back in.');
+    getUser.mockResolvedValueOnce({ data: { user: null }, error: null });
+    expect((await run(bearer)).body.error).toBe('Your sign-in has expired. Sign out and back in.');
+    getUser.mockResolvedValueOnce({ data: { user: { id: 'stranger' } }, error: null });
+    expect((await run(bearer)).body.error).toMatch(/is not OWNER_USER_ID/);
+    load({ ...ENV, OWNER_USER_ID: '' });
+    getUser.mockResolvedValueOnce({ data: { user: { id: 'owner' } }, error: null });
+    expect((await run(bearer)).body.error).toBe('OWNER_USER_ID is not set. Run: supabase secrets set OWNER_USER_ID=owner --remote');
+    load();
+    getUser.mockResolvedValueOnce({ data: { user: { id: 'owner' } }, error: null });
+    expect((await run(bearer)).status).toBe(200);
+    expect(getUser).toHaveBeenLastCalledWith('tok');
+  });
+});
+
+describe('recording the run', () => {
+  it('stores success details', async () => {
+    const r = await run();
+    expect(r.body).toEqual({ accounts: 0, newTransactions: 0, transfersMarked: 0, alerts: 0 });
+    expect(calls('sync_runs', 'update')[0][2]).toMatchObject({ ok: true, new_transactions: 0 });
+  });
+  it('stores failures, for errors and for other throwables', async () => {
+    mockEndute.accounts.mockRejectedValueOnce(new Error('Endute 500'));
+    expect((await run()).body).toEqual({ error: 'Endute 500' });
+    expect(calls('sync_runs', 'update')[0][2]).toMatchObject({ ok: false, detail: 'Endute 500' });
+    mockEndute.accounts.mockRejectedValueOnce('odd');
+    expect((await run()).body).toEqual({ error: 'odd' });
+  });
+  it('copes with the run row not being created', async () => {
+    script.sync_runs = [{ data: null }];
+    expect((await run()).status).toBe(200);
+  });
+});
+
+describe('fetching and saving transactions', () => {
+  it('syncs accounts, categorises new payments and keeps locked categories', async () => {
+    mockEndute.accounts.mockResolvedValue([acct('a1'), acct('a2')]);
+    mockEndute.balance.mockImplementation(async (id: string) => { if (id === 'a2') throw new Error('no balance'); return { balance: '5.00', fetched_at: 't' }; });
+    mockEndute.transactions.mockImplementation(async (id: string) =>
+      id === 'a1'
+        ? [
+            etxn('new'),
+            etxn('locked', { description: 'TESCO', enrichment: { merchant_name: null, category: null, brand_domain: null } }),
+            etxn('old', { amount: '+5.00', description: 'MUM', counterparty: 'Mum', enrichment: undefined }),
+          ]
+        : [],
+    );
+    script.categories = [{ data: [{ id: 'groceries', name: 'Groceries', spread_monthly: false, monthly_budget: 100 }] }];
+    script.rules = [{ data: [{ match: 'costa', category_id: 'groceries' }] }];
+    script.transactions = [
+      { data: { booking_date: '2026-12-10' } }, // a1: latest stored payment
+      { data: null }, // a1: drop pending
+      { data: [ // a1: what is already stored
+        { id: 'locked', category_locked: true, transfer_locked: true, category_id: 'custom', is_transfer: true },
+        { id: 'old', category_locked: false, transfer_locked: false, category_id: 'other', is_transfer: false },
+      ] },
+      { data: null }, // a1: save
+      { data: null }, // a2: latest: none yet, so a first sync
+      { data: null }, // a2: drop pending
+      { data: [] }, // recent payments for transfer detection
+    ];
+    const r = await run();
+    expect(r.body).toMatchObject({ accounts: 2, newTransactions: 1, transfersMarked: 0 });
+    expect(mockEndute.transactions).toHaveBeenNthCalledWith(1, 'a1', '2026-11-30'); // 10 days before the latest
+    expect(mockEndute.transactions).toHaveBeenNthCalledWith(2, 'a2', '2026-09-22'); // 90 days back
+    const saved = calls('transactions', 'upsert')[0][2] as { id: string; category_id: string; is_transfer: boolean }[];
+    expect(saved.map((x) => [x.id, x.category_id, x.is_transfer])).toEqual([['new', 'groceries', false], ['locked', 'custom', true], ['old', 'income', false]]);
+    expect(calls('accounts', 'upsert')[0][2]).toMatchObject({ balance: '5.00' });
+    expect(calls('accounts', 'upsert')[1][2]).toMatchObject({ balance: null, balance_fetched_at: null });
+  });
+
+  it('saves in batches of 500 and reports a failed save', async () => {
+    mockEndute.accounts.mockResolvedValue([acct('a1')]);
+    mockEndute.transactions.mockResolvedValue(Array.from({ length: 501 }, (_, i) => etxn(`t${i}`)));
+    script.transactions = [{ data: null }, { data: null }, { data: [] }, { data: null }, { data: null }, { data: [] }];
+    const r = await run();
+    expect(r.body.newTransactions).toBe(501);
+    expect(calls('transactions', 'upsert')).toHaveLength(2);
+    script.transactions = [{ data: null }, { data: null }, { data: [] }, { error: { message: 'db full' } }];
+    expect((await run()).body.error).toBe('saving transactions: db full');
+  });
+
+  it('copes with missing lists from the database', async () => {
+    mockEndute.accounts.mockResolvedValue([acct('a1')]);
+    mockEndute.transactions.mockResolvedValue([etxn('x')]);
+    script.rules = [{ data: null }];
+    script.categories = [{ data: null }];
+    script.transactions = [{ data: null }, { data: null }, { data: null }, { data: null }, { data: null }];
+    expect((await run()).status).toBe(200);
+  });
+});
+
+describe('transfers between your own accounts', () => {
+  it('marks matching payments, but not ones you have locked', async () => {
+    const rec = (id: string, account_id: string, amount: string, extra = {}) => ({ id, account_id, booking_date: '2026-12-10', amount, transfer_locked: false, is_transfer: false, ...extra });
+    script.transactions = [{ data: [
+      rec('out', 'a1', '-100'), rec('in', 'a2', '100'),
+      rec('out2', 'a1', '-50', { transfer_locked: true }), rec('in2', 'a2', '50'),
+      rec('out3', 'a1', '-20', { is_transfer: true }), rec('in3', 'a2', '20', { is_transfer: true }),
+    ] }];
+    const r = await run();
+    expect(r.body.transfersMarked).toBe(3); // out and in, plus in2 (its partner out2 is locked, so only that side is left alone)
+    expect((calls('transactions', 'in')[0][3] as string[]).sort()).toEqual(['in', 'in2', 'out']);
+  });
+});
+
+describe('budget alerts', () => {
+  const cats = [
+    { id: 'groceries', name: 'Groceries', spread_monthly: false, monthly_budget: '100' },
+    { id: 'eating_out', name: 'Eating Out', spread_monthly: false, monthly_budget: 100 },
+    { id: 'transport', name: 'Transport', spread_monthly: false, monthly_budget: 100 },
+    { id: 'bills', name: 'Bills', spread_monthly: false, monthly_budget: 100 },
+    { id: 'health', name: 'Health', spread_monthly: false, monthly_budget: 100 },
+    { id: 'other', name: 'Other', spread_monthly: false, monthly_budget: null },
+  ];
+  const spend = (id: string, category_id: string, amount: string) => ({ id, booking_date: '2026-12-05', amount, category_id, is_transfer: false });
+  const month = [
+    spend('1', 'groceries', '-85'), // warning
+    spend('2', 'eating_out', '-120'), // over
+    spend('3', 'transport', '-90'), // warning, already sent
+    spend('4', 'bills', '-95'), // warning, but "over" already sent
+    spend('5', 'health', '-20'), // fine
+  ];
+  const setup = (settings: unknown, already: object[] = [], tokens: object[] = [{ token: 'ExpoPush[a]' }], txns: object[] = month) => {
+    script.categories = [{ data: cats }];
+    script.transactions = [{ data: [] }, { data: txns }]; // recent (transfers), then this month
+    script.settings = [{ data: settings }];
+    script.alerts_sent = [{ data: already }, { data: null }];
+    script.device_tokens = [{ data: tokens }];
+  };
+
+  it('sends a warning and an over-budget alert, once each, and remembers them', async () => {
+    setup(null, [{ category_id: 'transport', level: 'warning' }, { category_id: 'bills', level: 'over' }]);
+    const r = await run();
+    expect(r.body.alerts).toBe(2);
+    const sent = JSON.parse((global.fetch as jest.Mock).mock.calls[0][1].body);
+    expect(sent.map((m: { title: string }) => m.title)).toEqual(['Groceries is at 85%', 'Eating Out is over budget']);
+    expect(sent[1].body).toBe("You've spent £120.00 of your £100.00 monthly budget.");
+    expect(sent[0].body).toBe('£85.00 of £100.00 spent this month. £15.00 left.');
+    expect(sent[0].data.url).toBe('/category/groceries');
+    expect(calls('alerts_sent', 'insert')[0][2]).toEqual([
+      { user_id: 'owner', period_start: '2026-12-01', category_id: 'groceries', level: 'warning' },
+      { user_id: 'owner', period_start: '2026-12-01', category_id: 'eating_out', level: 'over' },
+    ]);
+  });
+
+  it('respects the alert settings', async () => {
+    setup({ warn_at: '0.8', notify_warning: false, notify_over: false });
+    expect((await run()).body.alerts).toBe(0);
+    expect(global.fetch).not.toHaveBeenCalled();
+    setup({ notify_warning: true, notify_over: true }); // no warn_at: 80% default
+    expect((await run()).body.alerts).toBe(4); // groceries, transport and bills warn; eating out is over
+  });
+
+  it('warns at the level you chose', async () => {
+    setup({ warn_at: 0.9, notify_warning: true, notify_over: true });
+    const r = await run();
+    expect(r.body.alerts).toBe(3); // 85% no longer warns; transport (90%) and bills (95%) do, plus eating out is over
+  });
+
+  it('holds alerts until a phone is registered', async () => {
+    setup(null, [], []);
+    expect((await run()).body.alerts).toBe(0);
+    setup(null, [], null as unknown as object[]);
+    expect((await run()).body.alerts).toBe(0);
+    expect(calls('alerts_sent', 'insert')).toHaveLength(0);
+  });
+
+  it('fails the run when the push service refuses', async () => {
+    setup(null);
+    (global.fetch as jest.Mock).mockResolvedValueOnce({ ok: false, status: 503, text: async () => 'down' });
+    const r = await run();
+    expect(r.status).toBe(500);
+    expect(r.body.error).toBe('push failed: 503 down');
+  });
+
+  it('copes with missing lists', async () => {
+    script.categories = [{ data: [{ id: 'groceries', name: 'Groceries', spread_monthly: false, monthly_budget: null }] }];
+    script.transactions = [{ data: null }, { data: null }];
+    script.settings = [{ data: null }];
+    script.alerts_sent = [{ data: null }];
+    expect((await run()).body.alerts).toBe(0);
+  });
+});

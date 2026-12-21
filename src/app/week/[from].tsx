@@ -18,7 +18,7 @@ import type { Transaction } from '@/lib/types';
 /** One Monday-to-Sunday week of a month (cut at the month's edges). */
 export default function WeekView() {
   const c = useColours();
-  const params = useLocalSearchParams<{ from: string; to?: string }>();
+  const params = useLocalSearchParams<{ from: string }>();
   const { categories, transactions } = useStore();
   const lookups = useTxnLookups();
   const today = todayLondon();
@@ -26,7 +26,7 @@ export default function WeekView() {
   const month = monthStart(params.from);
   const weeks = weeksOfMonth(month);
   const idx = Math.max(0, weeks.findIndex((w) => w.from === params.from));
-  const week = weeks[idx] ?? { from: params.from, to: params.to ?? addDays(params.from, 6) };
+  const week = weeks[idx];
   const prev = idx > 0 ? weeks[idx - 1] : weeksOfMonth(addMonths(month, -1)).at(-1)!;
   const next = idx < weeks.length - 1 ? weeks[idx + 1] : weeksOfMonth(addMonths(month, 1))[0];
   const go = (w: { from: string; to: string }) => router.setParams({ from: w.from, to: w.to });
@@ -46,11 +46,11 @@ export default function WeekView() {
   const dayList = Array.from({ length: daysBetween(week.from, week.to) + 1 }, (_, i) => addDays(week.from, i));
   const perDay = dayList.map((d) => ({
     d,
-    amount: [...everydayIds].map((id) => byId.get(id)).filter((t): t is Transaction => !!t && t.booking_date === d).reduce((a, t) => a - t.amount, 0),
+    amount: [...everydayIds].map((id) => byId.get(id)!).filter((t) => t.booking_date === d).reduce((a, t) => a - t.amount, 0),
   }));
   const top = Math.max(...perDay.map((x) => x.amount), 1);
 
-  const bills = [...billIds].map((id) => byId.get(id)).filter((t): t is Transaction => !!t).sort((a, b) => (a.booking_date < b.booking_date ? 1 : -1));
+  const bills = [...billIds].map((id) => byId.get(id)!).sort((a, b) => b.booking_date.localeCompare(a.booking_date));
   const inWeek = transactions.filter((t) => t.booking_date >= week.from && t.booking_date <= week.to);
   const groups = groupByDay(inWeek);
   const visible = showAll ? groups : groups.slice(0, 2);
@@ -140,7 +140,7 @@ export default function WeekView() {
 
 function groupByDay(txns: Transaction[]) {
   const map = new Map<string, Transaction[]>();
-  for (const t of [...txns].sort((a, b) => (a.booking_date < b.booking_date ? 1 : -1))) {
+  for (const t of [...txns].sort((a, b) => b.booking_date.localeCompare(a.booking_date))) {
     const list = map.get(t.booking_date) ?? [];
     list.push(t);
     map.set(t.booking_date, list);

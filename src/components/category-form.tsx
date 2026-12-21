@@ -78,7 +78,7 @@ export function CategoryForm({
   const confirmDelete = () =>
     Alert.alert(`Delete ${name.trim() || 'this category'}?`, 'Its transactions move to Other, and its budget is removed.', [
       { text: 'Cancel', style: 'cancel' },
-      { text: 'Delete', style: 'destructive', onPress: () => void onDelete?.() },
+      { text: 'Delete', style: 'destructive', onPress: () => void onDelete!() },
     ]);
 
   return (
@@ -92,7 +92,7 @@ export function CategoryForm({
       <Txt size={22} weight="bold">{title}</Txt>
 
       <View style={styles.preview}>
-        <Pressable accessibilityRole="button" accessibilityLabel="Type an emoji" onPress={() => emojiInput.current?.focus()}>
+        <Pressable accessibilityRole="button" accessibilityLabel="Type an emoji" onPress={() => emojiInput.current!.focus()}>
           <EmojiBadge emoji={emoji || '❔'} colour={colour} size={72} />
         </Pressable>
         <Txt size={18} weight="semibold" style={{ marginTop: Space.sm }}>{name.trim() || 'Category name'}</Txt>

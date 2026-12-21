@@ -3,7 +3,8 @@
 #
 #   1. Types           TypeScript, across the app and the shared code
 #   2. Lint            Expo's lint rules
-#   3. Shared checks   the budget and categorising maths (scripts/test-shared.mts)
+#   3. Tests           Jest, across the app, the shared code and the Edge Functions;
+#                      fails if coverage drops below 100% (see jest.config.js)
 #   4. App bundle      `expo export`: builds the iPhone JavaScript bundle, so a
 #                      broken import or syntax error fails here, not on your phone
 #   5. Native setup    `expo prebuild`: checks app.json and every config plugin
@@ -50,8 +51,8 @@ jobs:
         run: npx tsc --noEmit
       - name: Lint
         run: npx expo lint
-      - name: Shared budget and categorising checks
-        run: node scripts/test-shared.mts
+      - name: Tests (100% coverage required)
+        run: npm test
       - name: Build the iPhone app bundle
         run: npx expo export --platform ios --output-dir "$RUNNER_TEMP/export"
       - name: Check the native iPhone project can be generated
