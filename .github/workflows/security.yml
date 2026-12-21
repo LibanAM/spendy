@@ -42,7 +42,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
 
@@ -73,7 +73,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           fetch-depth: 0 # whole history: a key deleted later is still leaked
           persist-credentials: false
@@ -102,7 +102,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
 
@@ -138,30 +138,20 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
 
       - name: Check workflow files for unsafe settings
-        # GitHub's own actions (actions/*, github/*) may be pinned to a
-        # version tag. Any other action must be pinned to a full commit hash,
-        # so a hijacked tag can't change what runs with this repo's secrets.
+        # Every action must be pinned to a full commit hash (with the version
+        # in a comment), so a hijacked tag can't change what runs with this
+        # repo's secrets. Semgrep's p/default checks the same thing.
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          cat > "$RUNNER_TEMP/zizmor.yml" <<'EOF'
-          rules:
-            unpinned-uses:
-              config:
-                policies:
-                  "actions/*": ref-pin
-                  "github/*": ref-pin
-                  "*": hash-pin
-          EOF
           set +e
-          docker run --rm -v "$PWD:/repo:ro" -v "$RUNNER_TEMP/zizmor.yml:/zizmor.yml:ro" \
-            -e GH_TOKEN "$ZIZMOR_IMAGE" \
-            --config /zizmor.yml --min-severity medium --format plain /repo > zizmor.txt 2>&1
+          docker run --rm -v "$PWD:/repo:ro" -e GH_TOKEN "$ZIZMOR_IMAGE" \
+            --min-severity medium --format plain /repo > zizmor.txt 2>&1
           status=$?
           set -e
           cat zizmor.txt
@@ -183,7 +173,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
 
