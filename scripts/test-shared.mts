@@ -1,7 +1,7 @@
 // Quick checks for the shared budget maths. Run: node scripts/test-shared.mts
 import assert from 'node:assert/strict';
 
-import { detectTransfers, summariseMonth, summariseWeek } from '../supabase/functions/_shared/budget.ts';
+import { detectTransfers, periodFlow, summariseMonth, summariseWeek } from '../supabase/functions/_shared/budget.ts';
 import { categorise, fromEnrichment, ruleKeyFor } from '../supabase/functions/_shared/categorise.ts';
 import { monthEnd, monthStart, weekStart, weeksOfMonth } from '../supabase/functions/_shared/week.ts';
 
@@ -46,6 +46,14 @@ assert.equal(mb.spent, 600);
 assert.equal(mb.status, 'warning');
 assert.equal(m.money_in, 2000); // shown, never added to budgets
 assert.equal(m.total_budget, 960);
+
+// The lists behind the Money in / Money out boxes add up to the month's totals.
+const flowIn = periodFlow(txns, '2026-12-01', '2026-12-31', 'in');
+const flowOut = periodFlow(txns, '2026-12-01', '2026-12-31', 'out');
+assert.deepEqual(flowIn.map((t) => t.id), ['c']);
+assert.deepEqual(flowOut.map((t) => t.id), ['a', 'e', 'b']); // newest first; transfer and last month left out
+assert.equal(flowIn.reduce((p, t) => p + t.amount, 0), m.money_in);
+assert.equal(-flowOut.reduce((p, t) => p + t.amount, 0), m.money_out);
 
 // Week 14–20 Dec: 7/31 of each everyday budget; bills only count against the month.
 const w = summariseWeek('2026-12-14', '2026-12-20', txns, cats, 0.8);
