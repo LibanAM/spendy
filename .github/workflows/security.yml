@@ -1,0 +1,291 @@
+# Daily security check for Spendy.
+#
+# Runs every morning, on every pull request, and on demand (Actions tab →
+# "Daily security check" → "Run workflow"). Five checks run side by side:
+#
+#   1. Dependencies  npm audit: known vulnerabilities in npm packages
+#   2. Secrets       gitleaks: API keys, tokens or passwords in any commit
+#   3. Code          Semgrep: risky code patterns in the app and edge functions
+#   4. Workflows     zizmor: unsafe settings in these GitHub Actions files
+#   5. Supabase      Spendy-specific rules (row level security, keys in the app)
+#
+# When a scheduled or manual run finds a problem, the last job opens an issue
+# labelled "security-check" and assigns it to the repo owner. Later runs
+# comment on that issue, and the first clean run closes it.
+#
+# Tools run from container images pinned by digest, so a run uses exactly the
+# image that was reviewed. To upgrade one, change its tag and digest together.
+
+name: Daily security check
+
+on:
+  schedule:
+    - cron: "17 6 * * *" # 06:17 UTC every day (6:17am UK time, 7:17am in summer)
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: security-check-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  GITLEAKS_IMAGE: ghcr.io/gitleaks/gitleaks:v8.30.1@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f
+  SEMGREP_IMAGE: semgrep/semgrep:1.190.0@sha256:7addb2e70ff1a67e571b3b5ace219c6148b3cb0ba533008a6e1cf5d6ef164402
+  ZIZMOR_IMAGE: ghcr.io/zizmorcore/zizmor:1.33.1@sha256:ecd3ffe6158de1322e05a044ed43749bee12b1dccb7e1a7859bc6ac4b2a1c516
+
+jobs:
+  dependencies:
+    name: Dependencies (npm audit)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Check npm packages for known vulnerabilities
+        # Fails on high or critical advisories. Moderate and low ones are
+        # listed in the run summary but don't fail the check.
+        run: |
+          set +e
+          npm audit --audit-level=high > audit.txt 2>&1
+          status=$?
+          set -e
+          cat audit.txt
+          {
+            echo "### npm audit"
+            if [ "$status" -eq 0 ]; then
+              echo "No high or critical vulnerabilities."
+            else
+              echo "High or critical vulnerabilities found. Run \`npm audit\` locally, then \`npx expo install --fix\` or update the package named below."
+            fi
+            echo '```'
+            cat audit.txt
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          exit "$status"
+
+  secrets:
+    name: Leaked secrets (gitleaks)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # whole history: a key deleted later is still leaked
+          persist-credentials: false
+
+      - name: Scan every commit for keys, tokens and passwords
+        run: |
+          set +e
+          docker run --rm -v "$PWD:/repo" "$GITLEAKS_IMAGE" \
+            git /repo --redact --verbose --no-banner --exit-code 1
+          status=$?
+          set -e
+          if [ "$status" -eq 0 ]; then
+            echo "### gitleaks" >> "$GITHUB_STEP_SUMMARY"
+            echo "No secrets found in any commit." >> "$GITHUB_STEP_SUMMARY"
+          else
+            {
+              echo "### gitleaks"
+              echo "A secret was found in the git history (details in the job log, values redacted)."
+              echo "Revoke or rotate that key first (Endute, Supabase, Expo or Apple). Deleting it from the code is not enough, because it stays in old commits."
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+          exit "$status"
+
+  code:
+    name: Code patterns (Semgrep)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Scan app and edge function code
+        run: |
+          set +e
+          docker run --rm -v "$PWD:/src" -w /src "$SEMGREP_IMAGE" sh -c '
+            git config --global --add safe.directory /src &&
+            semgrep scan --metrics off --error --text --text-output=semgrep.txt \
+              --config p/default \
+              --config p/typescript \
+              --config p/react \
+              --config p/secrets'
+          status=$?
+          set -e
+          {
+            echo "### Semgrep"
+            if [ "$status" -eq 0 ]; then
+              echo "No risky code patterns found."
+            else
+              echo "Semgrep flagged the code below (exit code $status)."
+            fi
+            if [ -s semgrep.txt ]; then
+              echo '```'
+              cat semgrep.txt
+              echo '```'
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+          exit "$status"
+
+  workflows:
+    name: GitHub Actions setup (zizmor)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Check workflow files for unsafe settings
+        # GitHub's own actions (actions/*, github/*) may be pinned to a
+        # version tag. Any other action must be pinned to a full commit hash,
+        # so a hijacked tag can't change what runs with this repo's secrets.
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cat > "$RUNNER_TEMP/zizmor.yml" <<'EOF'
+          rules:
+            unpinned-uses:
+              config:
+                policies:
+                  "actions/*": ref-pin
+                  "github/*": ref-pin
+                  "*": hash-pin
+          EOF
+          set +e
+          docker run --rm -v "$PWD:/repo:ro" -v "$RUNNER_TEMP/zizmor.yml:/zizmor.yml:ro" \
+            -e GH_TOKEN "$ZIZMOR_IMAGE" \
+            --config /zizmor.yml --min-severity medium --format plain /repo > zizmor.txt 2>&1
+          status=$?
+          set -e
+          cat zizmor.txt
+          {
+            echo "### zizmor"
+            if [ "$status" -eq 0 ]; then
+              echo "No medium or high severity problems in .github/workflows."
+            else
+              echo "Problems found in .github/workflows (exit code $status)."
+            fi
+            echo '```'
+            cat zizmor.txt
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          exit "$status"
+
+  supabase:
+    name: Spendy rules (Supabase and app keys)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Every table has row level security
+        # Without RLS, anyone holding the app's public anon key can read the
+        # table. Each table a migration creates needs a matching
+        # "alter table ... enable row level security".
+        run: |
+          shopt -s nullglob
+          files=(supabase/migrations/*.sql)
+          if [ ${#files[@]} -eq 0 ]; then echo "No migrations."; exit 0; fi
+          names() { tr '[:upper:]' '[:lower:]' | sed -E 's/"//g; s/^public\.//' | sort -u; }
+          created=$(grep -hoiE 'create table +(if not exists +)?[a-z0-9_."]+' "${files[@]}" | awk '{print $NF}' | names)
+          secured=$(grep -hoiE 'alter table +(if exists +)?(only +)?[a-z0-9_."]+ +enable row level security' "${files[@]}" \
+            | sed -E 's/ +enable row level security//I' | awk '{print $NF}' | names)
+          missing=$(comm -23 <(echo "$created") <(echo "$secured") | sed '/^$/d')
+          echo "Tables: $(echo "$created" | xargs)"
+          if [ -n "$missing" ]; then
+            {
+              echo "### Row level security"
+              echo "These tables have no \`enable row level security\` in any migration:"
+              echo "$missing" | sed 's/^/- /'
+            } >> "$GITHUB_STEP_SUMMARY"
+            echo "::error::Tables without row level security: $(echo "$missing" | xargs)"
+            exit 1
+          fi
+          echo "All tables have row level security."
+
+      - name: Server-only keys stay out of the app
+        # Anything under src/ or in app.json/eas.json ships inside the iPhone
+        # app, and any EXPO_PUBLIC_ variable is baked into the app bundle.
+        # The Supabase service role key and the Endute key must only live in
+        # Supabase Edge Function secrets.
+        run: |
+          fail=0
+          app_files=(src app.json eas.json)
+          if hits=$(grep -rniE 'service[_-]?role|SUPABASE_SERVICE|ENDUTE_(API_)?(KEY|SECRET)|SYNC_SECRET|WEBHOOK_SECRET' "${app_files[@]}"); then
+            echo "::error::A server-only key is referenced in app code"
+            echo "$hits"
+            fail=1
+          fi
+          if hits=$(git grep -niE 'EXPO_PUBLIC_[A-Z0-9_]*(SERVICE|SECRET|PRIVATE|PASSWORD|ENDUTE|SYNC|WEBHOOK)' -- . ':!.github/workflows/security.yml'); then
+            echo "::error::A secret-looking EXPO_PUBLIC_ variable would be bundled into the app"
+            echo "$hits"
+            fail=1
+          fi
+          if [ "$fail" -ne 0 ]; then
+            {
+              echo "### App keys"
+              echo "A server-only secret is referenced from the app. Move it to \`supabase secrets set\` and call it only from an Edge Function."
+            } >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+          echo "No server-only keys in the app."
+
+  report:
+    name: Open or close the security issue
+    needs: [dependencies, secrets, code, workflows, supabase]
+    if: ${{ always() && github.event_name != 'pull_request' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    steps:
+      - name: Update the "security-check" issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          OWNER: ${{ github.repository_owner }}
+          RESULTS: ${{ toJSON(needs) }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          label="security-check"
+          failed=$(jq -r 'to_entries[] | select(.value.result == "failure") | .key' <<< "$RESULTS")
+          passed_all=$(jq -r 'all(.[]; .result == "success")' <<< "$RESULTS")
+          today=$(date -u +%Y-%m-%d)
+
+          gh label create "$label" --color B60205 \
+            --description "Opened by the daily security check" --force >/dev/null
+          issue=$(gh issue list --label "$label" --state open --json number --jq '.[0].number // empty')
+
+          declare -A what=(
+            [dependencies]="Dependencies: an npm package has a high or critical vulnerability"
+            [secrets]="Secrets: a key, token or password is in the git history"
+            [code]="Code: Semgrep found a risky code pattern"
+            [workflows]="Workflows: a GitHub Actions file has an unsafe setting"
+            [supabase]="Spendy rules: a table lacks row level security, or a server key is used by the app"
+          )
+
+          if [ -n "$failed" ]; then
+            list=$(for job in $failed; do echo "- ${what[$job]:-$job}"; done)
+            body=$(printf '%s\n\n%s\n\nDetails, with what to fix, are in the run summary: %s' \
+              "The security check on $today found problems:" "$list" "$RUN_URL")
+            if [ -n "$issue" ]; then
+              gh issue comment "$issue" --body "$body"
+            else
+              gh issue create --title "Daily security check found problems" \
+                --label "$label" --assignee "$OWNER" \
+                --body "$(printf '@%s %s\n\nThis issue stays open until a run passes, and closes itself then.' "$OWNER" "$body")"
+            fi
+          elif [ "$passed_all" = "true" ] && [ -n "$issue" ]; then
+            gh issue close "$issue" --comment "All checks passed on $today: $RUN_URL"
+          else
+            echo "Nothing to report."
+          fi
