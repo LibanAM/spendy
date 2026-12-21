@@ -1,0 +1,56 @@
+# Build check for pull requests. Builds the app the way a release would, but
+# deploys nothing: no secrets, no Supabase, no Expo account, no TestFlight.
+#
+#   1. Types           TypeScript, across the app and the shared code
+#   2. Lint            Expo's lint rules
+#   3. Shared checks   the budget and categorising maths (scripts/test-shared.mts)
+#   4. App bundle      `expo export`: builds the iPhone JavaScript bundle, so a
+#                      broken import or syntax error fails here, not on your phone
+#   5. Native setup    `expo prebuild`: checks app.json and every config plugin
+#                      produce a valid iPhone project (nothing is kept or sent)
+#
+# The security check (.github/workflows/security.yml) also runs on every pull
+# request, so each PR shows both sets of results side by side. Only pushes to
+# main deploy (.github/workflows/deploy.yml).
+
+name: Build check
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-check-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CI: "1"
+  EXPO_NO_TELEMETRY: "1"
+
+jobs:
+  build:
+    name: App build (no deploy)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Types
+        run: npx tsc --noEmit
+      - name: Lint
+        run: npx expo lint
+      - name: Shared budget and categorising checks
+        run: node scripts/test-shared.mts
+      - name: Build the iPhone app bundle
+        run: npx expo export --platform ios --output-dir "$RUNNER_TEMP/export"
+      - name: Check the native iPhone project can be generated
+        run: npx expo prebuild --platform ios --no-install --clean
