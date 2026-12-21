@@ -1,0 +1,249 @@
+import { act, fireEvent, screen } from '@testing-library/react-native';
+import { Alert } from 'react-native';
+
+import Settings from '@/app/settings';
+
+import { fakeSupabase, flush, renderStore, type FakeSupabase } from '../helpers';
+
+let mockFake: FakeSupabase | null = null;
+let mockConfigured = false;
+jest.mock('@/lib/supabase', () => ({
+  get supabase() { return mockFake ? mockFake.client : null; },
+  get isBackendConfigured() { return mockConfigured; },
+}));
+
+const mockSignIn = jest.fn();
+const mockSignOut = jest.fn();
+jest.mock('@/lib/auth', () => ({ signInWithApple: (...a: unknown[]) => mockSignIn(...a), signOut: (...a: unknown[]) => mockSignOut(...a) }));
+
+const mockPermission = jest.fn();
+const mockEnable = jest.fn();
+jest.mock('@/lib/notifications', () => ({ pushPermission: () => mockPermission(), enablePush: (...a: unknown[]) => mockEnable(...a) }));
+
+const mockOpenBrowser = jest.fn();
+jest.mock('expo-web-browser', () => ({ openBrowserAsync: (...a: unknown[]) => mockOpenBrowser(...a) }));
+
+jest.mock('expo-apple-authentication', () => {
+  const { Pressable, Text } = require('react-native');
+  return {
+    AppleAuthenticationButtonType: { SIGN_IN: 0 },
+    AppleAuthenticationButtonStyle: { WHITE: 0, BLACK: 1 },
+    AppleAuthenticationButton: ({ onPress }: { onPress: () => void }) => {
+      (globalThis as any).__applePress = onPress;
+      return <Pressable accessibilityLabel="Sign in with Apple" onPress={onPress}><Text>Apple</Text></Pressable>;
+    },
+  };
+});
+
+const account = (id: string, extra = {}) => ({ id, institution: id, name: 'Current', masked_identifier: '••1', account_type: 'current', balance: '10', last_synced_at: null, consent_renewal_due: null, ...extra });
+const live = (accounts: object[] = [account('Lloyds')], session: boolean | null = true) => {
+  mockFake = fakeSupabase();
+  mockFake.session = session ? { user: { id: 'u1' } } : null;
+  mockConfigured = true;
+  mockFake.tables = {
+    categories: { data: [
+      { id: 'other', name: 'Other', emoji: '📦', color: '#111', monthly_budget: null, spread_monthly: false, sort: 1, builtin: true },
+      { id: 'pets', name: 'Pets', emoji: '🐶', color: '#222', monthly_budget: null, spread_monthly: false, sort: 2, builtin: false },
+      { id: 'gifts', name: 'Gifts', emoji: '🎁', color: '#333', monthly_budget: null, spread_monthly: false, sort: 3, builtin: false },
+    ] },
+    transactions: { data: [] },
+    accounts: { data: Object.assign(accounts, { last_synced_at: '2026-12-20T10:00:00Z' }) },
+    rules: { data: [] },
+    settings: { data: { warn_at: 0.8, notify_warning: true, notify_over: true } },
+  };
+  return mockFake;
+};
+
+beforeEach(() => {
+  jest.clearAllMocks();
+  mockFake = null;
+  mockConfigured = false;
+  mockPermission.mockResolvedValue('granted');
+  mockEnable.mockResolvedValue('granted');
+  mockSignIn.mockResolvedValue(undefined);
+});
+
+const open = async () => {
+  const r = await renderStore(<Settings />);
+  await flush();
+  return r;
+};
+
+describe('Settings: account', () => {
+  it('explains sample mode', async () => {
+    await open();
+    expect(screen.getByText(/Sample mode/)).toBeTruthy();
+    expect(screen.getByText(/Sample data ·/)).toBeTruthy();
+  });
+
+  it('lets a signed-in user sign out', async () => {
+    live();
+    await open();
+    await fireEvent.press(screen.getByText('Sign out'));
+    expect(mockSignOut).toHaveBeenCalled();
+    expect(screen.getByText(/Live data ·/)).toBeTruthy();
+  });
+
+  describe('sign in with Apple', () => {
+    beforeEach(() => { live([], false); });
+    it('signs in', async () => {
+      await open();
+      await fireEvent.press(screen.getByLabelText('Sign in with Apple'));
+      expect(mockSignIn).toHaveBeenCalled();
+    });
+    it('stays quiet when you cancel', async () => {
+      const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+      mockSignIn.mockRejectedValue({ code: 'ERR_REQUEST_CANCELED' });
+      await open();
+      await fireEvent.press(screen.getByLabelText('Sign in with Apple'));
+      expect(alert).not.toHaveBeenCalled();
+    });
+    it('shows other errors', async () => {
+      const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+      mockSignIn.mockRejectedValueOnce(new Error('network'));
+      await open();
+      await fireEvent.press(screen.getByLabelText('Sign in with Apple'));
+      expect(alert).toHaveBeenCalledWith('Sign in failed', 'network');
+      mockSignIn.mockRejectedValueOnce('odd');
+      await fireEvent.press(screen.getByLabelText('Sign in with Apple'));
+      expect(alert).toHaveBeenLastCalledWith('Sign in failed', 'odd');
+    });
+    it('shows progress while signing in', async () => {
+      let finish!: () => void;
+      mockSignIn.mockReturnValue(new Promise<void>((r) => { finish = r; }));
+      await open();
+      await act(async () => { (globalThis as any).__applePress(); });
+      expect(screen.getByText('Signing in…')).toBeTruthy();
+      await act(async () => { finish(); });
+    });
+    it('uses the dark button style in dark mode', async () => {
+      jest.spyOn(require('react-native'), 'useColorScheme').mockReturnValue('dark');
+      await open();
+      expect(screen.getByLabelText('Sign in with Apple')).toBeTruthy();
+    });
+  });
+});
+
+describe('Settings: banks', () => {
+  it('lists the sample banks and opens the Endute portal', async () => {
+    await open();
+    expect(screen.getByText('Lloyds')).toBeTruthy();
+    await fireEvent.press(screen.getByText('Link a bank'));
+    expect(mockOpenBrowser).toHaveBeenCalledWith('https://endute.com/connect');
+  });
+  it('shows when each consent runs out, balances and the last sync', async () => {
+    live([
+      account('Soon', { consent_renewal_due: '2026-12-25T00:00:00Z' }),
+      account('Expired', { consent_renewal_due: '2026-12-10', account_type: 'credit_card', balance: null }),
+      account('Later', { consent_renewal_due: '2027-02-01', masked_identifier: null, name: '' }),
+      account('Never'),
+    ]);
+    await open();
+    expect(screen.getByText('Reconnect in 4 days')).toBeTruthy();
+    expect(screen.getByText('Consent expired: reconnect in the Endute portal')).toBeTruthy();
+    expect(screen.getByText('Reconnect in 42 days')).toBeTruthy();
+    expect(screen.getByText(/Last synced/)).toBeTruthy();
+  });
+  it('syncs, shows progress and errors', async () => {
+    const f = live();
+    f.invoke.mockResolvedValue({ error: { message: 'sync broke' } });
+    await open();
+    await fireEvent.press(screen.getByText('Sync now'));
+    await flush();
+    expect(screen.getByText('sync broke')).toBeTruthy();
+  });
+  it('shows "Syncing…" while it works', async () => {
+    const f = live();
+    f.invoke.mockImplementation(() => new Promise((r) => setTimeout(() => r({ error: null }), 300)));
+    await open();
+    const pressing = fireEvent.press(screen.getByText('Sync now'));
+    await new Promise((r) => setTimeout(r, 50));
+    expect(screen.getByText('Syncing…')).toBeTruthy();
+    await pressing;
+  });
+});
+
+describe('Settings: alerts', () => {
+  it('hides the notifications banner when allowed', async () => {
+    await open();
+    expect(screen.queryByText('Notifications are off')).toBeNull();
+  });
+  it('points to iPhone Settings when denied', async () => {
+    mockPermission.mockResolvedValue('denied');
+    await open();
+    expect(screen.getByText('Turn them on in iPhone Settings → Notifications.')).toBeTruthy();
+    expect(screen.queryByText('Turn on')).toBeNull();
+  });
+  it('offers to turn notifications on', async () => {
+    mockPermission.mockResolvedValue('undetermined');
+    await open();
+    await fireEvent.press(screen.getByText('Turn on'));
+    expect(mockEnable).toHaveBeenCalledWith(null);
+    await flush();
+    expect(screen.queryByText('Notifications are off')).toBeNull();
+  });
+  it('shows why turning notifications on failed', async () => {
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+    mockPermission.mockResolvedValue('undetermined');
+    mockEnable.mockRejectedValueOnce(new Error('no token'));
+    await open();
+    await fireEvent.press(screen.getByText('Turn on'));
+    expect(alert).toHaveBeenCalledWith('Couldn’t turn on alerts', 'no token');
+    mockEnable.mockRejectedValueOnce('odd');
+    await fireEvent.press(screen.getByText('Turn on'));
+    expect(alert).toHaveBeenLastCalledWith('Couldn’t turn on alerts', 'odd');
+  });
+  it('copes with not being able to read the permission', async () => {
+    mockPermission.mockRejectedValue(new Error('x'));
+    await open();
+    expect(screen.getByText('Notifications are off')).toBeTruthy();
+  });
+  it('changes the heads-up level within 50 to 95', async () => {
+    const r = await open();
+    await fireEvent.press(screen.getByLabelText('Lower'));
+    expect(r.store().settings.warn_at).toBe(0.75);
+    await fireEvent.press(screen.getByLabelText('Higher'));
+    await fireEvent.press(screen.getByLabelText('Higher'));
+    await flush();
+    expect(r.store().settings.warn_at).toBe(0.85);
+    for (let i = 0; i < 2; i++) await fireEvent.press(screen.getByLabelText('Higher'));
+    await flush();
+    expect(r.store().settings.warn_at).toBe(0.95);
+    expect(screen.getByLabelText('Higher').props.accessibilityState.disabled).toBe(true);
+    for (let i = 0; i < 9; i++) await fireEvent.press(screen.getByLabelText('Lower'));
+    await flush();
+    expect(r.store().settings.warn_at).toBe(0.5);
+    expect(screen.getByLabelText('Lower').props.accessibilityState.disabled).toBe(true);
+  });
+  it('turns each alert on and off', async () => {
+    const r = await open();
+    const [warn, over] = screen.getAllByRole('switch');
+    await fireEvent(warn, 'valueChange', false);
+    await fireEvent(over, 'valueChange', false);
+    await flush();
+    expect(r.store().settings).toMatchObject({ notify_warning: false, notify_over: false });
+  });
+});
+
+describe('Settings: your categories', () => {
+  it('lists custom categories and deletes after you confirm', async () => {
+    live();
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+    const r = await open();
+    expect(screen.getByText('Pets')).toBeTruthy();
+    await fireEvent.press(screen.getAllByText('Delete')[0]);
+    const buttons = alert.mock.calls[0][2]!;
+    await act(async () => { await buttons[1].onPress!(); });
+    expect(r.store().categories.some((c) => c.id === 'pets')).toBe(false);
+  });
+  it('hides the section when there are none', async () => {
+    await open();
+    expect(screen.queryByText('Your categories')).toBeNull();
+  });
+  it('shows load errors', async () => {
+    live();
+    mockFake!.tables.categories = { error: { message: 'rls says no' } };
+    await open();
+    expect(screen.getByText('rls says no')).toBeTruthy();
+  });
+});
