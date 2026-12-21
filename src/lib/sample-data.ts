@@ -89,7 +89,7 @@ export function buildSampleTransactions(today = todayLondon()): Transaction[] {
 
   for (let w = 0; addDays(thisWeek, -7 * w + 6) >= from; w++) {
     const monday = addDays(thisWeek, -7 * w);
-    for (const s of [...WEEKLY, ...(EXTRAS[w % 6] ?? [])]) push(addDays(monday, s[0]), s);
+    for (const s of [...WEEKLY, ...EXTRAS[w % 6]]) push(addDays(monday, s[0]), s);
     // Monthly top-up from Lloyds to Monzo (a transfer, excluded from spending).
     if (w % 2 === 0) {
       const d = addDays(monday, 0);

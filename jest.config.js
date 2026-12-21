@@ -1,0 +1,20 @@
+// Unit tests run with Jest (jest-expo). Coverage must be 100% of the app and
+// shared code; the build check (and the deploy) fail below that.
+module.exports = {
+  preset: 'jest-expo',
+  setupFilesAfterEnv: ['<rootDir>/jest.setup.ts'],
+  testMatch: ['<rootDir>/__tests__/**/*-test.{ts,tsx}'],
+  moduleNameMapper: {
+    '^@/assets/(.*)$': '<rootDir>/assets/$1',
+    '^@/(.*)$': '<rootDir>/src/$1',
+    '^@shared/(.*)$': '<rootDir>/supabase/functions/_shared/$1',
+  },
+  collectCoverageFrom: [
+    'src/**/*.{ts,tsx}',
+    'supabase/functions/_shared/**/*.ts',
+    // The web-only twins of native files can't load in the iPhone test environment.
+    '!**/*.web.{ts,tsx}',
+    '!**/*.d.ts',
+  ],
+  coverageThreshold: { global: { statements: 100, branches: 100, functions: 100, lines: 100 } },
+};
