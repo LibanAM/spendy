@@ -1,6 +1,8 @@
 name: Deploy
 
-# Every push to main puts the change live, with nothing to run on your PC:
+# Every push to main puts the change live, with nothing to run on your PC.
+# The build check (build-check.yml) runs first; if it fails, nothing deploys.
+#
 #  1. Supabase: database changes, then the bank sync and Endute webhook.
 #  2. Spendy: if the TestFlight build on your phone can take this version, it
 #     gets an over-the-air update (it arrives next time you open the app).
@@ -24,8 +26,13 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  check:
+    name: Build check
+    uses: ./.github/workflows/build-check.yml
+
   backend:
     name: Supabase
+    needs: check
     runs-on: ubuntu-latest
     env:
       SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
