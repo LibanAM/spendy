@@ -94,7 +94,7 @@ export default function WeekView() {
         {everyday.map(({ cat, row }, i) => (
           <View key={cat.id}>
             {i > 0 && <Divider />}
-            <CategoryRow cat={cat} row={row} onPress={() => router.push({ pathname: '/category/[id]', params: { id: cat.id, month } })} />
+            <CategoryRow cat={cat} row={row} onPress={() => router.push({ pathname: '/category/[id]', params: { id: cat.id, month, from: week.from, to: week.to } })} />
           </View>
         ))}
       </Card>
