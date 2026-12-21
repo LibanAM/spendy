@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
 
 import { Card, Divider, EmojiBadge, Num, SectionTitle, Txt } from '@/components/ui';
-import { TxnRow } from '@/components/txn-row';
+import { TxnRow, useTxnLookups } from '@/components/txn-row';
 import { Fonts, Radius, Space, statusColour } from '@/constants/theme';
 import { useColours } from '@/hooks/use-theme';
 import { useCategoryTrend, useThisWeekStart, useWeekSummary } from '@/hooks/use-week';
@@ -20,6 +20,7 @@ export default function CategoryDetail() {
   const s = useWeekSummary(start);
   const row = s.categories.find((r) => r.category_id === id);
   const trend = useCategoryTrend(id, start);
+  const lookups = useTxnLookups();
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState('');
 
@@ -121,7 +122,7 @@ export default function CategoryDetail() {
           txns.map((t, i) => (
             <View key={t.id}>
               {i > 0 && <Divider />}
-              <TxnRow t={t} />
+              <TxnRow t={t} cat={lookups.category(t.category_id)} bank={lookups.bank(t.account_id)} />
             </View>
           ))
         )}
