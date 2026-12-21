@@ -51,5 +51,10 @@
     "lint": "expo lint",
     "ship": "eas build --platform ios --profile production --auto-submit"
   },
-  "private": true
+  "private": true,
+  "overrides": {
+    "@expo/fingerprint": {
+      "minimatch": "^11.0.8"
+    }
+  }
 }
