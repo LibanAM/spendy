@@ -11,19 +11,27 @@ import { Bar, Button, Card, Divider, EmojiBadge, Heading, Num, Txt } from '@/com
 import { Fonts, Space, statusColour } from '@/constants/theme';
 import { useColours } from '@/hooks/use-theme';
 import { useCategoryTrend, useMonthSummary, useThisMonthStart } from '@/hooks/use-period';
-import { days, money, monthLabel, monthName, monthShortLabel, parseMoney } from '@/lib/money';
+import { days, money, monthLabel, monthName, monthShortLabel, parseMoney, rangeLabel } from '@/lib/money';
 import { useStore } from '@/lib/store';
 
 export default function CategoryDetail() {
   const c = useColours();
-  const params = useLocalSearchParams<{ id: string; month?: string; week?: string }>();
+  const params = useLocalSearchParams<{ id: string; month?: string; week?: string; from?: string; to?: string }>();
   const id = params.id;
   const thisMonth = useThisMonthStart();
   const start = monthStart(params.month ?? params.week ?? thisMonth);
   const { categories, transactions, settings, setBudget } = useStore();
   const cat = categories.find((x) => x.id === id);
   const s = useMonthSummary(start);
-  const row = s.categories.find((r) => r.category_id === id);
+  // Opened from a week: the top card and the transactions cover just that week.
+  const { from, to } = params;
+  const range = from && to ? { from, to } : null;
+  const weekRow = useMemo(
+    () => (from && to ? summariseWeek(from, to, transactions, categories, settings.warn_at).categories.find((r) => r.category_id === id) : undefined),
+    [from, to, transactions, categories, settings.warn_at, id],
+  );
+  const monthRow = s.categories.find((r) => r.category_id === id);
+  const row = range ? weekRow : monthRow;
   const trend = useCategoryTrend(id, start);
   const lookups = useTxnLookups();
   const [editing, setEditing] = useState(false);
@@ -42,7 +50,7 @@ export default function CategoryDetail() {
 
   const today = todayLondon();
   const isCurrent = start === thisMonth;
-  const daysLeft = isCurrent ? daysBetween(today, monthEnd(start)) + 1 : null;
+  const daysLeft = isCurrent && !range ? daysBetween(today, monthEnd(start)) + 1 : null;
   const txns = transactions.filter((t) => row.txn_ids.includes(t.id)).sort((a, b) => b.booking_date.localeCompare(a.booking_date));
   const shownTxns = showAll ? txns : txns.slice(0, 5);
   const colour = statusColour(c, row.status, cat.color);
@@ -77,14 +85,14 @@ export default function CategoryDetail() {
         </Pressable>
         <View style={{ flex: 1 }}>
           <Txt size={28} weight="bold" style={styles.title} numberOfLines={1}>{cat.name}</Txt>
-          <Txt size={13} tone="muted">{monthLabel(start)}</Txt>
+          <Txt size={13} tone="muted">{range ? rangeLabel(range.from, range.to) : monthLabel(start)}</Txt>
         </View>
       </View>
 
       <Card style={styles.card}>
         <View style={styles.between}>
           <Num size={34} style={{ letterSpacing: -1, color: row.status === 'over' ? c.over : c.text }}>{money(row.spent)}</Num>
-          <Txt size={14} tone="muted">{row.budget != null ? `of ${money(row.budget)} a month` : 'No monthly budget'}</Txt>
+          <Txt size={14} tone="muted">{row.budget != null ? `of ${money(row.budget)} ${range ? 'this week' : 'a month'}` : range ? 'No weekly share' : 'No monthly budget'}</Txt>
         </View>
         {row.budget != null && (
           <>
@@ -195,10 +203,10 @@ export default function CategoryDetail() {
         )}
       </Card>
 
-      <Heading right={<Txt size={13} tone="muted">{txns.length} this month</Txt>}>Transactions</Heading>
+      <Heading right={<Txt size={13} tone="muted">{txns.length} {range ? 'this week' : 'this month'}</Txt>}>Transactions</Heading>
       <Card>
         {txns.length === 0 ? (
-          <Txt tone="muted" style={{ padding: Space.lg }}>Nothing spent here this month.</Txt>
+          <Txt tone="muted" style={{ padding: Space.lg }}>{range ? 'Nothing spent here this week.' : 'Nothing spent here this month.'}</Txt>
         ) : (
           shownTxns.map((t, i) => (
             <View key={t.id}>

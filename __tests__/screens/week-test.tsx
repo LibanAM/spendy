@@ -78,7 +78,7 @@ describe('Week screen', () => {
   it('opens a category', async () => {
     await open('2026-12-07');
     await fireEvent.press(screen.getByLabelText(/^Groceries, /));
-    expect(router.push).toHaveBeenCalledWith({ pathname: '/category/[id]', params: { id: 'groceries', month: '2026-12-01' } });
+    expect(router.push).toHaveBeenCalledWith({ pathname: '/category/[id]', params: { id: 'groceries', month: '2026-12-01', from: '2026-12-07', to: '2026-12-13' } });
   });
 
   it('says so when no everyday budgets are set', async () => {

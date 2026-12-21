@@ -33,6 +33,26 @@ describe('Category screen', () => {
     expect(screen.getByText('Line: that week’s share')).toBeTruthy();
   });
 
+  it('opened from a week, covers just that week', async () => {
+    await open({ id: 'groceries', month: '2026-12-01', from: '2026-12-07', to: '2026-12-13' });
+    expect(screen.getByText('7 – 13 Dec')).toBeTruthy();
+    expect(screen.queryByText('December 2026')).toBeNull();
+    expect(screen.getByText(/^of £[\d,.]+ this week$/)).toBeTruthy();
+    expect(screen.getByText(/^\d+ this week$/)).toBeTruthy();
+    expect(screen.queryByText(/to go/)).toBeNull();
+  });
+
+  it('opened from a week, says so when the category has no budget', async () => {
+    const r = await open({ id: 'groceries', month: '2026-12-01', from: '2026-12-07', to: '2026-12-13' });
+    await act(async () => { await r.store().setBudget('groceries', null); });
+    expect(screen.getByText('No weekly share')).toBeTruthy();
+  });
+
+  it('opened from a week with no spending, says so', async () => {
+    await open({ id: 'groceries', month: '2026-12-01', from: '2026-12-28', to: '2026-12-31' });
+    expect(screen.getByText('Nothing spent here this week.')).toBeTruthy();
+  });
+
   it('shows a past month, from the month or the week it was opened from', async () => {
     await open({ id: 'groceries', month: '2026-10-01' });
     expect(screen.getByText('October 2026')).toBeTruthy();
