@@ -9,7 +9,7 @@ export const DEFAULT_CATEGORIES: Category[] = [
   { id: 'bills', name: 'Bills', emoji: '💡', color: '#B3A6E0', monthly_budget: 975, spread_monthly: true, sort: 3, builtin: true },
   { id: 'subscriptions', name: 'Subscriptions', emoji: '📺', color: '#D2A98C', monthly_budget: 52, spread_monthly: true, sort: 4, builtin: true },
   { id: 'entertainment', name: 'Entertainment', emoji: '🎬', color: '#EBA0C6', monthly_budget: 110, spread_monthly: false, sort: 5, builtin: true },
-  { id: 'health', name: 'Health', emoji: '💊', color: '#8ECDE6', monthly_budget: 65, spread_monthly: false, sort: 6, builtin: true },
+  { id: 'health', name: 'Health', emoji: '💊', color: '#B7D87C', monthly_budget: 65, spread_monthly: false, sort: 6, builtin: true },
   { id: 'shopping', name: 'Shopping', emoji: '🛍️', color: '#EBCB6E', monthly_budget: 260, spread_monthly: false, sort: 7, builtin: true },
   { id: 'other', name: 'Other', emoji: '📦', color: '#B5BAC2', monthly_budget: null, spread_monthly: false, sort: 8, builtin: true },
 ];
@@ -33,8 +33,22 @@ export const SYSTEM_CATEGORIES: Record<string, { name: string; emoji: string; co
   transfer: { name: 'Transfer', emoji: '↔️', color: '#94A3B8' },
 };
 
-/** Swatches offered for a new category (pastels, to sit with the built-in ones). */
-export const CATEGORY_COLOURS = ['#86D1B9', '#D9A37F', '#A3AAF0', '#F0A1B8', '#C9D47A', '#8FCFE8'];
+/**
+ * Pastel swatches for a category, in rainbow order then neutrals. Every
+ * built-in category's colour is in here, and each swatch is clearly different
+ * from the others, so each category can have a colour of its own.
+ */
+export const CATEGORY_COLOURS = [
+  '#E89C9C', '#F1BCB1', '#F4A77E', '#F1D1B1', '#E8CE9C', '#EBCB6E', '#F1E7B1', '#DBE89C', '#B7D87C', '#D1F1B1',
+  '#9CE89C', '#B1F1BC', '#9CE8C2', '#B1F1DC', '#7CC4B2', '#9CE8E8', '#B1E7F1', '#B1D1F1', '#8EB4E8', '#B1BCF1',
+  '#9C9CE8', '#B3A6E0', '#C29CE8', '#DCB1F1', '#E89CE8', '#F1B1E7', '#EBA0C6', '#F1B1BC', '#D2A98C', '#B5BAC2',
+];
+
+/** The first swatch no category is using yet (or the first swatch, if all are taken). */
+export function nextFreeColour(used: Iterable<string>): string {
+  const taken = new Set(Array.from(used, (c) => c.toLowerCase()));
+  return CATEGORY_COLOURS.find((c) => !taken.has(c.toLowerCase())) ?? CATEGORY_COLOURS[0];
+}
 
 /** A quick pick of 16; any emoji can be typed instead. */
 export const CATEGORY_EMOJIS = [
