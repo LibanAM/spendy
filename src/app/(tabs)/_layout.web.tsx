@@ -14,7 +14,7 @@ export default function TabsLayoutWeb() {
         tabBarIconStyle: { display: 'none' },
         tabBarLabelStyle: { fontSize: 13 },
       }}>
-      <Tabs.Screen name="index" options={{ title: 'This week' }} />
+      <Tabs.Screen name="index" options={{ title: 'Month' }} />
       <Tabs.Screen name="transactions" options={{ title: 'Transactions' }} />
       <Tabs.Screen name="budgets" options={{ title: 'Budgets' }} />
     </Tabs>

@@ -1,0 +1,100 @@
+name: Deploy
+
+# Every push to main puts the change live, with nothing to run on your PC:
+#  1. Supabase: database changes, then the bank sync and Endute webhook.
+#  2. Spendy: if the TestFlight build on your phone can take this version, it
+#     gets an over-the-air update (it arrives next time you open the app).
+#     If the change needs a new build (icon, splash, a new native package),
+#     a new build is made and sent to TestFlight instead.
+#
+# One-time setup (Settings → Secrets and variables → Actions):
+#   SUPABASE_ACCESS_TOKEN  supabase.com/dashboard/account/tokens
+#   EXPO_TOKEN             expo.dev → Account settings → Access tokens
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
+jobs:
+  backend:
+    name: Supabase
+    runs-on: ubuntu-latest
+    env:
+      SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+      SUPABASE_PROJECT: iezixndwsvshrlvatkcq
+    steps:
+      - name: Check the Supabase token is set up
+        run: |
+          if [ -z "$SUPABASE_ACCESS_TOKEN" ]; then
+            echo "::error::Add the SUPABASE_ACCESS_TOKEN secret in GitHub: Settings → Secrets and variables → Actions."
+            exit 1
+          fi
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      # Actions are pinned to exact commits, and the Supabase CLI to a fixed version.
+      - uses: supabase/setup-cli@1dedf2c611547ede7232d26866dd3c56ab903bbb # v1
+        with:
+          version: 3.7.0
+      - name: Apply database changes
+        run: supabase db push --remote="$SUPABASE_PROJECT" --yes
+      - name: Deploy the bank sync and Endute webhook
+        run: |
+          supabase functions deploy sync --remote="$SUPABASE_PROJECT" --no-verify-jwt --use-api --yes
+          supabase functions deploy endute-webhook --remote="$SUPABASE_PROJECT" --no-verify-jwt --use-api --yes
+
+  app:
+    name: Spendy app
+    needs: backend
+    runs-on: ubuntu-latest
+    env:
+      EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+    steps:
+      - name: Check the Expo token is set up
+        run: |
+          if [ -z "$EXPO_TOKEN" ]; then
+            echo "::error::Add the EXPO_TOKEN secret in GitHub: Settings → Secrets and variables → Actions."
+            exit 1
+          fi
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Install the EAS command line (fixed version; bump it now and then)
+        run: npm install --global eas-cli@28.5.0 # zizmor: ignore[adhoc-packages]
+      - name: Check the app's Supabase address is set for production
+        run: |
+          set -o pipefail
+          VARS=$(eas env:list production --format short | sed -E 's/\x1b\[[0-9;]*m//g') || exit 1
+          echo "$VARS" | sed -E 's/=.*//'
+          if ! echo "$VARS" | grep -q '^EXPO_PUBLIC_SUPABASE_URL'; then
+            echo "::error::EXPO_PUBLIC_SUPABASE_URL isn't set for the production environment on expo.dev, so the app would show sample data. Add it with eas env:create (see README)."
+            exit 1
+          fi
+      - name: Is there a build this version can update?
+        id: fit
+        run: |
+          HASH=$(eas fingerprint:generate --platform ios --build-profile production --json --non-interactive | jq -r '.hash')
+          echo "Native fingerprint: $HASH"
+          BUILD=$(eas build:list --platform ios --build-profile production --fingerprint-hash "$HASH" --limit 10 --json --non-interactive \
+            | jq -r '[.[] | select(.status != "ERRORED" and .status != "CANCELED" and .status != "PENDING_CANCEL")][0].id // empty')
+          echo "build=$BUILD" >> "$GITHUB_OUTPUT"
+          if [ -n "$BUILD" ]; then echo "Matching build: $BUILD (sending an over-the-air update)"; else echo "No matching build (making a new one)"; fi
+      - name: Send the update to your phone
+        if: steps.fit.outputs.build != ''
+        run: eas update --channel production --environment production --platform ios --message "$(git log -1 --pretty=%s)" --non-interactive
+      - name: Build a new Spendy and send it to TestFlight
+        if: steps.fit.outputs.build == ''
+        run: eas build --platform ios --profile production --auto-submit --no-wait --non-interactive

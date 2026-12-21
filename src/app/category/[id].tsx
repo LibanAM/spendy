@@ -1,58 +1,109 @@
-import { Stack, useLocalSearchParams } from 'expo-router';
-import { useState } from 'react';
+import { router, Stack, useLocalSearchParams } from 'expo-router';
+import { useMemo, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
 
-import { Card, Divider, EmojiBadge, Num, SectionTitle, Txt } from '@/components/ui';
+import { summariseWeek } from '@shared/budget';
+import { daysBetween, monthEnd, monthStart, todayLondon, weeksOfMonth } from '@shared/week';
+
+import { DONE_BAR, KeyboardDoneBar } from '@/components/keyboard-done';
 import { TxnRow, useTxnLookups } from '@/components/txn-row';
-import { Fonts, Radius, Space, statusColour } from '@/constants/theme';
+import { Bar, Button, Card, Divider, EmojiBadge, Heading, Num, Txt } from '@/components/ui';
+import { Fonts, Space, statusColour } from '@/constants/theme';
 import { useColours } from '@/hooks/use-theme';
-import { useCategoryTrend, useThisWeekStart, useWeekSummary } from '@/hooks/use-week';
-import { money, parseMoney, weekLabel } from '@/lib/money';
+import { useCategoryTrend, useMonthSummary, useThisMonthStart } from '@/hooks/use-period';
+import { days, money, monthLabel, monthName, monthShortLabel, parseMoney } from '@/lib/money';
 import { useStore } from '@/lib/store';
 
 export default function CategoryDetail() {
   const c = useColours();
-  const { id, week } = useLocalSearchParams<{ id: string; week?: string }>();
-  const thisWeek = useThisWeekStart();
-  const start = week ?? thisWeek;
-  const { categories, transactions, setBudget } = useStore();
+  const params = useLocalSearchParams<{ id: string; month?: string; week?: string }>();
+  const id = params.id;
+  const thisMonth = useThisMonthStart();
+  const start = monthStart(params.month ?? params.week ?? thisMonth);
+  const { categories, transactions, settings, setBudget } = useStore();
   const cat = categories.find((x) => x.id === id);
-  const s = useWeekSummary(start);
+  const s = useMonthSummary(start);
   const row = s.categories.find((r) => r.category_id === id);
   const trend = useCategoryTrend(id, start);
   const lookups = useTxnLookups();
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState('');
+  const [showAll, setShowAll] = useState(false);
+
+  const weeks = useMemo(
+    () => weeksOfMonth(start).map((w) => {
+      const r = summariseWeek(w.from, w.to, transactions, categories, settings.warn_at).categories.find((x) => x.category_id === id);
+      return { ...w, spent: r?.spent ?? 0, share: r?.budget ?? null };
+    }),
+    [start, transactions, categories, settings.warn_at, id],
+  );
 
   if (!cat || !row) return <Txt style={{ padding: Space.xl }}>Category not found.</Txt>;
 
-  const txns = transactions.filter((t) => row.txn_ids.includes(t.id));
-  const max = Math.max(...trend.map((t) => Math.max(t.spent, t.budget ?? 0)), 1);
+  const today = todayLondon();
+  const isCurrent = start === thisMonth;
+  const daysLeft = isCurrent ? daysBetween(today, monthEnd(start)) + 1 : null;
+  const txns = transactions.filter((t) => row.txn_ids.includes(t.id)).sort((a, b) => (a.booking_date < b.booking_date ? 1 : -1));
+  const shownTxns = showAll ? txns : txns.slice(0, 5);
   const colour = statusColour(c, row.status, cat.color);
+  const left = row.budget != null ? row.budget - row.spent : null;
+
+  const weekTop = Math.max(...weeks.map((w) => Math.max(w.spent, w.share ?? 0)), 1) * 1.12;
+  const monthTop = Math.max(...trend.map((t) => t.spent), cat.monthly_budget ?? 0, 1) * 1.08;
+  const overMonths = cat.monthly_budget ? trend.filter((t) => t.spent > cat.monthly_budget!).length : 0;
 
   const save = async () => {
-    await setBudget(cat.id, draft.trim() === '' ? null : parseMoney(draft));
+    if (!editing) return;
     setEditing(false);
+    await setBudget(cat.id, draft.trim() === '' ? null : parseMoney(draft));
   };
 
   return (
-    <ScrollView style={{ backgroundColor: c.ground }} contentContainerStyle={{ padding: Space.lg, paddingBottom: 80 }}>
-      <Stack.Screen options={{ title: cat.name }} />
-      <View style={styles.hero}>
-        <EmojiBadge emoji={cat.emoji} colour={cat.color} size={56} />
-        <Txt tone="muted" style={{ marginTop: Space.sm }}>{weekLabel(s.week_start, s.week_end)}</Txt>
-        <Num size={38} style={{ color: colour }}>{money(row.spent)}</Num>
-        <Txt tone="muted">
-          {row.budget != null ? `of ${money(row.budget)} weekly budget` : 'No weekly budget'}
-        </Txt>
-        {cat.spread_monthly && (
-          <Txt tone="faint" size={12} style={{ marginTop: 4, textAlign: 'center' }}>
-            Monthly payments here are spread across the weeks (each counts 12 ÷ 52 of its amount per week).
-          </Txt>
-        )}
+    <ScrollView style={{ backgroundColor: c.ground }} contentContainerStyle={{ padding: Space.lg, paddingBottom: 80 }} keyboardShouldPersistTaps="handled">
+      <Stack.Screen
+        options={{
+          title: '',
+          headerBackButtonDisplayMode: 'default',
+          headerRight: () => (
+            <Pressable accessibilityRole="button" hitSlop={10} onPress={() => router.push({ pathname: '/edit-category/[id]', params: { id: cat.id } })}>
+              <Txt weight="medium" tone="accent">Edit</Txt>
+            </Pressable>
+          ),
+        }}
+      />
+      <View style={styles.titleRow}>
+        <Pressable accessibilityRole="button" accessibilityLabel="Change icon, name or colour" onPress={() => router.push({ pathname: '/edit-category/[id]', params: { id: cat.id } })}>
+          <EmojiBadge emoji={cat.emoji} colour={cat.color} size={48} />
+        </Pressable>
+        <View style={{ flex: 1 }}>
+          <Txt size={28} weight="bold" style={styles.title} numberOfLines={1}>{cat.name}</Txt>
+          <Txt size={13} tone="muted">{monthLabel(start)}</Txt>
+        </View>
       </View>
 
-      <Card style={{ padding: Space.lg }}>
+      <Card style={styles.card}>
+        <View style={styles.between}>
+          <Num size={34} style={{ letterSpacing: -1, color: row.status === 'over' ? c.over : c.text }}>{money(row.spent)}</Num>
+          <Txt size={14} tone="muted">{row.budget != null ? `of ${money(row.budget)} a month` : 'No monthly budget'}</Txt>
+        </View>
+        {row.budget != null && (
+          <>
+            <Bar ratio={row.ratio ?? 0} colour={colour} height={10} />
+            <View style={styles.between}>
+              <Txt size={13} weight="semibold" tone={left! < 0 ? 'over' : row.status === 'warning' ? 'warning' : 'accent'}>
+                {left! < 0 ? `${money(-left!)} over` : `${money(left!)} left`}
+                {daysLeft ? ` · ${days(daysLeft)} to go` : ''}
+              </Txt>
+              <Txt size={13} tone="muted">{Math.round((row.ratio ?? 0) * 100)}% used</Txt>
+            </View>
+          </>
+        )}
+        {cat.spread_monthly && (
+          <Txt size={12} tone="faint">A monthly bill: it counts against the month, and weeks list it without a weekly budget.</Txt>
+        )}
+      </Card>
+
+      <Card style={[styles.card, { marginTop: Space.md }]}>
         {editing ? (
           <View style={styles.editRow}>
             <Txt size={22} weight="semibold">£</Txt>
@@ -61,65 +112,95 @@ export default function CategoryDetail() {
               value={draft}
               onChangeText={setDraft}
               keyboardType="decimal-pad"
+              inputAccessoryViewID={DONE_BAR}
               placeholder="No budget"
               placeholderTextColor={c.textFaint}
               style={[styles.input, { color: c.text, borderColor: c.border }]}
+              onBlur={save}
               onSubmitEditing={save}
               returnKeyType="done"
+              accessibilityLabel={`${cat.name} monthly budget`}
             />
-            <Pressable onPress={save} hitSlop={8}>
+            <Pressable onPress={save} hitSlop={8} accessibilityRole="button">
               <Txt tone="accent" weight="semibold">Save</Txt>
             </Pressable>
           </View>
         ) : (
           <Pressable
             style={styles.editRow}
+            accessibilityRole="button"
             onPress={() => {
-              setDraft(row.budget != null ? String(row.budget) : '');
+              setDraft(cat.monthly_budget != null ? String(cat.monthly_budget) : '');
               setEditing(true);
             }}>
-            <Txt weight="medium" style={{ flex: 1 }}>Weekly budget</Txt>
-            <Num size={16}>{row.budget != null ? money(row.budget) : 'Not set'}</Num>
+            <Txt weight="medium" style={{ flex: 1 }}>Monthly budget</Txt>
+            <Num size={16}>{cat.monthly_budget != null ? money(cat.monthly_budget) : 'Not set'}</Num>
             <Txt tone="accent" weight="semibold">  Edit</Txt>
           </Pressable>
         )}
       </Card>
 
-      <SectionTitle>Last 6 weeks</SectionTitle>
-      <Card style={{ padding: Space.lg }}>
-        <View style={styles.chart}>
-          {trend.map((w) => {
-            const over = w.budget != null && w.spent > w.budget;
+      <Card style={[styles.card, { marginTop: Space.md }]}>
+        <View style={styles.between}>
+          <Txt size={14} weight="semibold">Week by week</Txt>
+          {!cat.spread_monthly && cat.monthly_budget != null && <Txt size={12} tone="muted">Line: that week’s share</Txt>}
+        </View>
+        <View style={styles.weekChart}>
+          {weeks.map((w) => {
+            const future = w.from > today;
             return (
-              <View key={w.week_start} style={styles.col}>
-                <Num size={11} bold={false} tone="faint">{money(w.spent, { whole: true })}</Num>
-                <View style={[styles.colTrack, { backgroundColor: c.track }]}>
-                  {w.budget != null && <View style={[styles.budgetLine, { bottom: `${(w.budget / max) * 100}%`, backgroundColor: c.textFaint }]} />}
-                  <View
-                    style={{
-                      height: `${(w.spent / max) * 100}%`,
-                      backgroundColor: over ? c.over : cat.color,
-                      opacity: w.week_start === start ? 1 : 0.55,
-                      borderRadius: 6,
-                    }}
-                  />
+              <Pressable
+                key={w.from}
+                style={styles.weekCol}
+                accessibilityRole="button"
+                accessibilityLabel={`${w.from.slice(8).replace(/^0/, '')} to ${w.to.slice(8).replace(/^0/, '')}: ${money(w.spent)}`}
+                onPress={() => router.push({ pathname: '/week/[from]', params: { from: w.from, to: w.to } })}>
+                <Txt size={11} tone="muted">{w.spent ? money(w.spent, { whole: true }) : ''}</Txt>
+                <View style={styles.weekBox}>
+                  <View style={{ width: '100%', height: Math.max(3, (w.spent / weekTop) * 72), borderRadius: 4, backgroundColor: future || !w.spent ? c.track : w.share != null && w.spent > w.share ? c.overBar : cat.color }} />
+                  {w.share != null && <View style={[styles.shareLine, { bottom: (w.share / weekTop) * 72, backgroundColor: c.textMuted }]} />}
                 </View>
-                <Txt size={11} tone={w.week_start === start ? 'default' : 'faint'} weight={w.week_start === start ? 'semibold' : 'regular'}>
-                  {new Date(w.week_start + 'T00:00:00Z').toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' })}
-                </Txt>
+                <Txt size={11} weight="medium" tone="muted">{`${Number(w.from.slice(8))}–${Number(w.to.slice(8))}`}</Txt>
+              </Pressable>
+            );
+          })}
+        </View>
+      </Card>
+
+      <Card style={[styles.card, { marginTop: Space.md }]}>
+        <View style={styles.between}>
+          <Txt size={14} weight="semibold">Last 6 months</Txt>
+          {cat.monthly_budget != null && <Txt size={12} tone="muted">Line: {money(cat.monthly_budget, { whole: true })} budget</Txt>}
+        </View>
+        <View style={styles.monthChart}>
+          {cat.monthly_budget != null && (
+            <View style={[styles.budgetLine, { bottom: 22 + (cat.monthly_budget / monthTop) * 96, borderColor: c.textMuted }]} />
+          )}
+          {trend.map((t) => {
+            const now = t.month === start;
+            const over = cat.monthly_budget != null && t.spent > cat.monthly_budget;
+            return (
+              <View key={t.month} style={styles.monthCol}>
+                <Txt size={11} tone="muted" style={{ backgroundColor: c.surface, paddingHorizontal: 2, position: 'relative', zIndex: 1 }}>{t.spent ? money(t.spent, { whole: true }) : ''}</Txt>
+                <View style={{ width: '100%', height: Math.max(3, (t.spent / monthTop) * 96), borderRadius: 4, backgroundColor: over ? c.overBar : cat.color, opacity: now ? 1 : 0.55 }} />
+                <Txt size={11} weight={now ? 'semibold' : 'medium'} tone={now ? 'default' : 'muted'} style={{ height: 18 }}>{monthShortLabel(t.month)}</Txt>
               </View>
             );
           })}
         </View>
-        {row.budget != null && <Txt size={12} tone="faint" style={{ marginTop: Space.sm }}>Line shows the weekly budget.</Txt>}
+        {cat.monthly_budget != null && (
+          <Txt size={13} tone="muted">
+            {overMonths === 0 ? `Under budget every month since ${monthName(trend[0].month)}.` : `Over budget in ${overMonths} of the last 6 months.`}
+          </Txt>
+        )}
       </Card>
 
-      <SectionTitle>{`Transactions (${txns.length})`}</SectionTitle>
+      <Heading right={<Txt size={13} tone="muted">{txns.length} this month</Txt>}>Transactions</Heading>
       <Card>
         {txns.length === 0 ? (
-          <Txt tone="muted" style={{ padding: Space.lg }}>Nothing spent here this week.</Txt>
+          <Txt tone="muted" style={{ padding: Space.lg }}>Nothing spent here this month.</Txt>
         ) : (
-          txns.map((t, i) => (
+          shownTxns.map((t, i) => (
             <View key={t.id}>
               {i > 0 && <Divider />}
               <TxnRow t={t} cat={lookups.category(t.category_id)} bank={lookups.bank(t.account_id)} />
@@ -127,19 +208,27 @@ export default function CategoryDetail() {
           ))
         )}
       </Card>
+      {!showAll && txns.length > 5 && <Button title={`Show all ${txns.length}`} kind="secondary" style={{ marginTop: Space.md }} onPress={() => setShowAll(true)} />}
       <Txt tone="faint" size={12} style={{ marginTop: Space.sm, paddingHorizontal: 4 }}>
         Tap a transaction to move it to another category.
       </Txt>
+      <KeyboardDoneBar />
     </ScrollView>
   );
 }
 
 const styles = StyleSheet.create({
-  hero: { alignItems: 'center', marginBottom: Space.xl, gap: 2 },
-  editRow: { flexDirection: 'row', alignItems: 'center', gap: Space.sm },
+  titleRow: { flexDirection: 'row', alignItems: 'center', gap: Space.md, marginBottom: Space.lg },
+  title: { fontFamily: Fonts.numBold, letterSpacing: -0.5 },
+  card: { padding: 18, gap: 12 },
+  between: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline', gap: Space.sm },
+  editRow: { flexDirection: 'row', alignItems: 'center', gap: Space.sm, minHeight: 44 },
   input: { flex: 1, fontFamily: Fonts.numMedium, fontSize: 22, borderBottomWidth: 1, paddingVertical: 4 },
-  chart: { flexDirection: 'row', justifyContent: 'space-between', height: 160, alignItems: 'flex-end' },
-  col: { flex: 1, alignItems: 'center', gap: 4, height: '100%' },
-  colTrack: { flex: 1, width: 22, borderRadius: Radius.sm, justifyContent: 'flex-end', overflow: 'hidden' },
-  budgetLine: { position: 'absolute', left: -4, right: -4, height: 2, zIndex: 2 },
+  weekChart: { flexDirection: 'row', gap: 14, height: 118, alignItems: 'flex-end' },
+  weekCol: { flex: 1, alignItems: 'center', justifyContent: 'flex-end', gap: 6, height: '100%' },
+  weekBox: { width: '100%', height: 72, justifyContent: 'flex-end' },
+  shareLine: { position: 'absolute', left: -3, right: -3, height: 2, opacity: 0.7 },
+  monthChart: { flexDirection: 'row', gap: 12, height: 140, alignItems: 'flex-end' },
+  monthCol: { flex: 1, alignItems: 'center', justifyContent: 'flex-end', gap: 4, height: '100%' },
+  budgetLine: { position: 'absolute', left: 0, right: 0, height: 0, borderTopWidth: 2, borderStyle: 'dashed' },
 });

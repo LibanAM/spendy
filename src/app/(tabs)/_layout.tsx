@@ -7,8 +7,8 @@ export default function TabsLayout() {
   return (
     <NativeTabs tintColor={c.accent} labelStyle={{ selected: { color: c.accent } }}>
       <NativeTabs.Trigger name="index">
-        <NativeTabs.Trigger.Label>This week</NativeTabs.Trigger.Label>
-        <NativeTabs.Trigger.Icon sf={{ default: 'chart.pie', selected: 'chart.pie.fill' }} />
+        <NativeTabs.Trigger.Label>Month</NativeTabs.Trigger.Label>
+        <NativeTabs.Trigger.Icon sf={{ default: 'calendar', selected: 'calendar' }} />
       </NativeTabs.Trigger>
       <NativeTabs.Trigger name="transactions">
         <NativeTabs.Trigger.Label>Transactions</NativeTabs.Trigger.Label>

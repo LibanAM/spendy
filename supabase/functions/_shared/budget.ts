@@ -1,7 +1,16 @@
-// Weekly budget maths, shared by the app (for display) and the sync job
-// (for alerts), so both always agree.
+// Budget maths, shared by the app (for display) and the sync job (for
+// alerts), so both always agree.
+//
+// Budgets are monthly (calendar months). A week is a part of a month:
+//  - everyday categories get the month's budget shared out by days, so a
+//    7-day week in a 31-day month gets 7/31 of it;
+//  - monthly bills (Bills, Subscriptions) count only against the month. A
+//    week lists what was paid in it but gives them no weekly budget, so rent
+//    never makes a week look over.
+// Every payment is counted once, in the week it was paid, so a month's weeks
+// add up exactly to the month.
 
-import { addMonths, inRange, weekEnd, type ISODate } from './week.ts';
+import { daysBetween, daysInMonth, inRange, monthEnd, monthStart, type ISODate } from './week.ts';
 
 export interface BudgetTxn {
   id: string;
@@ -14,90 +23,116 @@ export interface BudgetTxn {
 export interface BudgetCategory {
   id: string;
   name: string;
-  /** Monthly bills: each payment is spread over the weeks of its month. */
+  /** Monthly bills: judged against the month only, never a week. */
   spread_monthly: boolean;
-  /** Weekly budget in pounds, or null for no budget. */
-  weekly_budget: number | null;
+  /** Monthly budget in pounds, or null for no budget. */
+  monthly_budget: number | null;
 }
 
-export interface CategoryWeek {
+export interface CategoryPeriod {
   category_id: string;
   spent: number; // positive pounds
   budget: number | null;
   ratio: number | null; // spent / budget
   status: 'none' | 'ok' | 'warning' | 'over';
   txn_ids: string[];
+  /** In a week: a monthly bill category, listed under bills paid, not budgeted. */
+  monthly_only: boolean;
 }
 
-export interface WeekSummary {
-  week_start: ISODate;
-  week_end: ISODate;
+export interface PeriodSummary {
+  kind: 'month' | 'week';
+  from: ISODate;
+  to: ISODate;
   money_in: number;
+  /** Everything paid out in the period, bills included. */
   money_out: number;
+  /** In a week: money out on everyday categories. In a month: same as money_out. */
+  everyday_out: number;
+  /** In a week: bills and subscriptions paid. In a month: 0 (they're in the categories). */
+  bills_out: number;
+  /** Sum of the budgets that apply to this period. */
   total_budget: number;
-  categories: CategoryWeek[];
+  categories: CategoryPeriod[];
 }
-
-/** 12 months ÷ 52 weeks: share of a monthly payment that lands in one week. */
-export const WEEKLY_SHARE_OF_MONTH = 12 / 52;
 
 export const NON_SPENDING = new Set(['income', 'transfer']);
 
-export function summariseWeek(
+/** A calendar month: budgets in full, every payment counted when it lands. */
+export function summariseMonth(
   start: ISODate,
   txns: BudgetTxn[],
   categories: BudgetCategory[],
-  warnAt: number, // e.g. 0.8
-): WeekSummary {
-  const end = weekEnd(start);
-  // A monthly bill counts in every week whose end falls within a month of it.
-  const spreadFrom = addMonths(end, -1);
+  warnAt: number,
+): PeriodSummary {
+  const from = monthStart(start);
+  return summarise('month', from, monthEnd(from), txns, categories, warnAt);
+}
+
+/** Part of a month, usually a Monday-to-Sunday week clipped to the month. */
+export function summariseWeek(
+  from: ISODate,
+  to: ISODate,
+  txns: BudgetTxn[],
+  categories: BudgetCategory[],
+  warnAt: number,
+): PeriodSummary {
+  return summarise('week', from, to, txns, categories, warnAt);
+}
+
+function summarise(
+  kind: 'month' | 'week',
+  from: ISODate,
+  to: ISODate,
+  txns: BudgetTxn[],
+  categories: BudgetCategory[],
+  warnAt: number,
+): PeriodSummary {
+  const share = kind === 'month' ? 1 : (daysBetween(from, to) + 1) / daysInMonth(from);
+  const monthlyOnly = new Set(kind === 'week' ? categories.filter((c) => c.spread_monthly).map((c) => c.id) : []);
 
   let moneyIn = 0;
   let moneyOut = 0;
+  let billsOut = 0;
   const byCat = new Map<string, { spent: number; ids: string[] }>();
-  const spread = new Set(categories.filter((c) => c.spread_monthly).map((c) => c.id));
 
   for (const t of txns) {
     if (t.is_transfer || t.category_id === 'transfer') continue;
-    const thisWeek = inRange(t.booking_date, start, end);
+    if (!inRange(t.booking_date, from, to)) continue;
     if (t.amount > 0) {
-      if (thisWeek) moneyIn += t.amount;
+      moneyIn += t.amount;
       continue;
     }
     if (NON_SPENDING.has(t.category_id)) continue;
-
-    let share = 0;
-    if (spread.has(t.category_id)) {
-      if (t.booking_date > spreadFrom && t.booking_date <= end) share = -t.amount * WEEKLY_SHARE_OF_MONTH;
-    } else if (thisWeek) {
-      share = -t.amount;
-    }
-    if (share === 0) continue;
     const entry = byCat.get(t.category_id) ?? { spent: 0, ids: [] };
-    entry.spent += share;
+    entry.spent -= t.amount;
     entry.ids.push(t.id);
     byCat.set(t.category_id, entry);
-    moneyOut += share;
+    moneyOut -= t.amount;
+    if (monthlyOnly.has(t.category_id)) billsOut -= t.amount;
   }
 
   let totalBudget = 0;
-  const rows: CategoryWeek[] = categories.map((c) => {
+  const rows: CategoryPeriod[] = categories.map((c) => {
     const e = byCat.get(c.id) ?? { spent: 0, ids: [] };
     const spent = round2(e.spent);
-    const budget = c.weekly_budget;
+    const only = monthlyOnly.has(c.id);
+    const budget = only || c.monthly_budget == null ? null : round2(c.monthly_budget * share);
     if (budget) totalBudget += budget;
     const ratio = budget ? spent / budget : null;
-    let status: CategoryWeek['status'] = 'none';
+    let status: CategoryPeriod['status'] = 'none';
     if (ratio !== null) status = ratio > 1 ? 'over' : ratio >= warnAt ? 'warning' : 'ok';
-    return { category_id: c.id, spent, budget, ratio, status, txn_ids: e.ids };
+    return { category_id: c.id, spent, budget, ratio, status, txn_ids: e.ids, monthly_only: only };
   });
 
   return {
-    week_start: start,
-    week_end: end,
+    kind,
+    from,
+    to,
     money_in: round2(moneyIn),
     money_out: round2(moneyOut),
+    everyday_out: round2(moneyOut - billsOut),
+    bills_out: round2(billsOut),
     total_budget: round2(totalBudget),
     categories: rows,
   };

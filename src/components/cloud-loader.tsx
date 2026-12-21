@@ -1,5 +1,5 @@
 // Launch screen: soft clouds drift across the sky and gold £ coins float up
-// behind the app icon while your week loads. With Reduce Motion on, it stays
+// behind the app icon while your month loads. With Reduce Motion on, it stays
 // still. Tap anywhere to skip.
 
 import * as SplashScreen from 'expo-splash-screen';
@@ -61,7 +61,7 @@ export function CloudLoader({ ready, onDone }: { ready: boolean; onDone: () => v
       <Pressable
         style={[StyleSheet.absoluteFill, { backgroundColor: c.skyTop }]}
         onPress={() => ready && onDone()}
-        accessibilityLabel="Spendy is loading your week. Tap to skip when ready.">
+        accessibilityLabel="Spendy is loading your month. Tap to skip when ready.">
         <Cloud colour={c.cloud} top={height * 0.12} size={1.1} duration={26000} delay={0} width={width} still={reduce} />
         <Cloud colour={c.cloud} top={height * 0.24} size={0.7} duration={34000} delay={-12000} width={width} still={reduce} />
         <Cloud colour={c.cloud} top={height * 0.62} size={0.9} duration={30000} delay={-6000} width={width} still={reduce} />

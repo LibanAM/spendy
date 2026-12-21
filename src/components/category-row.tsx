@@ -1,6 +1,6 @@
 import { Pressable, StyleSheet, View } from 'react-native';
 
-import type { CategoryWeek } from '@shared/budget';
+import type { CategoryPeriod } from '@shared/budget';
 
 import { Space, statusColour } from '@/constants/theme';
 import { useColours } from '@/hooks/use-theme';
@@ -9,7 +9,7 @@ import type { Category } from '@/lib/types';
 
 import { Bar, EmojiBadge, Num, Txt } from './ui';
 
-export function CategoryRow({ cat, row, onPress }: { cat: Category; row: CategoryWeek; onPress?: () => void }) {
+export function CategoryRow({ cat, row, onPress }: { cat: Category; row: CategoryPeriod; onPress?: () => void }) {
   const c = useColours();
   const colour = statusColour(c, row.status, cat.color);
   const left = row.budget != null ? row.budget - row.spent : null;

@@ -5,7 +5,7 @@ export interface Category {
   name: string;
   emoji: string;
   color: string;
-  weekly_budget: number | null;
+  monthly_budget: number | null;
   spread_monthly: boolean;
   sort: number;
   builtin: boolean;

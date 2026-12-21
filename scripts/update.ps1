@@ -1,4 +1,5 @@
-# Bring your PC and Supabase up to date after a new Spendy update.
+# Updates now deploy themselves on every push (.github/workflows/deploy.yml).
+# Use this only if a GitHub run fails, or to bring your PC up to date.
 # Run from the spendy folder:
 #   powershell -ExecutionPolicy Bypass -File scripts\update.ps1
 # It stops at the first step that fails.
@@ -17,7 +18,6 @@ Step 'Update the database'            { supabase db push --remote }
 Step 'Deploy the bank sync'           { supabase functions deploy sync --no-verify-jwt --remote }
 Step 'Deploy the Endute webhook'      { supabase functions deploy endute-webhook --no-verify-jwt --remote }
 
-Write-Host "`nAll up to date. Run 'npx expo start' to test on your phone." -ForegroundColor Green
-Write-Host "Only if the update says it needs a new build:" -ForegroundColor Yellow
-Write-Host "  eas build --profile development --platform ios   (testing build)"
-Write-Host "  eas build --profile production --platform ios    (then eas submit, for TestFlight)"
+
+
+Write-Host "`nSupabase is up to date. The app itself updates from GitHub (see README, Updates)." -ForegroundColor Green
