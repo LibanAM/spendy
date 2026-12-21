@@ -12,20 +12,22 @@
 #
 # The security check (.github/workflows/security.yml) also runs on every pull
 # request, so each PR shows both sets of results side by side. Only pushes to
-# main deploy (.github/workflows/deploy.yml).
+# main deploy (.github/workflows/deploy.yml), and that workflow runs this
+# check first, so a broken main never ships.
 
 name: Build check
 
 on:
   pull_request:
   workflow_dispatch:
+  workflow_call: # the deploy workflow runs this first and stops if it fails
 
 permissions:
   contents: read
 
 concurrency:
   group: build-check-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }} # never cancel a run that gates a deploy
 
 env:
   CI: "1"
