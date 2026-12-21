@@ -1,15 +1,14 @@
 import { router } from 'expo-router';
 import { memo, useMemo } from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 
 import { Space } from '@/constants/theme';
-import { useColours } from '@/hooks/use-theme';
 import { SYSTEM_CATEGORIES } from '@/lib/categories';
 import { dayLabel, signedMoney } from '@/lib/money';
 import { useStore } from '@/lib/store';
 import type { Transaction } from '@/lib/types';
 
-import { EmojiBadge, Num, Txt } from './ui';
+import { EmojiBadge, Num, PressableScale, Txt } from './ui';
 
 export interface CategoryLabel {
   name: string;
@@ -55,12 +54,11 @@ export const TxnRow = memo(function TxnRow({
   bank?: string;
   showDate?: boolean;
 }) {
-  const c = useColours();
   const muted = t.is_transfer;
   return (
-    <Pressable
+    <PressableScale
       onPress={() => openTxn(t.id)}
-      style={({ pressed }) => [styles.row, { backgroundColor: pressed ? c.surfaceMuted : 'transparent' }]}>
+      style={styles.row}>
       <EmojiBadge emoji={cat.emoji} colour={cat.color} size={36} />
       <View style={{ flex: 1 }}>
         <Txt weight="medium" numberOfLines={1} tone={muted ? 'muted' : 'default'}>
@@ -73,7 +71,7 @@ export const TxnRow = memo(function TxnRow({
       <Num size={16} bold={false} tone={t.amount > 0 ? 'accent' : muted ? 'muted' : 'default'}>
         {signedMoney(t.amount)}
       </Num>
-    </Pressable>
+    </PressableScale>
   );
 });
 

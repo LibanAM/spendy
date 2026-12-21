@@ -7,6 +7,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { addMonths, daysBetween, monthEnd, todayLondon } from '@shared/week';
 
 import { CategoryRow } from '@/components/category-row';
+import { MonthSlide } from '@/components/month-slide';
 import { SampleBanner } from '@/components/sample-banner';
 import { SummaryCard } from '@/components/summary-card';
 import { Card, CircleButton, Divider, Heading, Txt } from '@/components/ui';
@@ -23,6 +24,11 @@ export default function ThisMonth() {
   const { categories, syncing, syncNow, error } = useStore();
   const current = useThisMonthStart();
   const [start, setStart] = useState(current);
+  const [direction, setDirection] = useState<1 | -1>(1);
+  const goTo = (next: string, dir: 1 | -1) => {
+    setDirection(dir);
+    setStart(next);
+  };
   const s = useMonthSummary(start);
   const weeks = useWeeksOfMonth(start);
   const today = todayLondon();
@@ -56,15 +62,19 @@ export default function ThisMonth() {
       contentContainerStyle={{ paddingTop: insets.top + Space.md, paddingHorizontal: Space.lg, paddingBottom: insets.bottom + 100 }}
       refreshControl={<RefreshControl refreshing={syncing} onRefresh={syncNow} tintColor={c.accent} />}>
       <View style={styles.header}>
-        <View style={{ flex: 1, gap: 2 }}>
-          <Txt size={13} weight="medium" tone="muted">{isCurrent ? 'This month' : 'Looking back'}</Txt>
-          <Txt size={28} weight="bold" style={styles.title} numberOfLines={1} adjustsFontSizeToFit>
-            {monthLabel(start)}
-          </Txt>
+        <View style={{ flex: 1 }}>
+          <MonthSlide period={start} direction={direction}>
+            <View style={{ gap: 2 }}>
+              <Txt size={13} weight="medium" tone="muted">{isCurrent ? 'This month' : 'Looking back'}</Txt>
+              <Txt size={28} weight="bold" style={styles.title} numberOfLines={1} adjustsFontSizeToFit>
+                {monthLabel(start)}
+              </Txt>
+            </View>
+          </MonthSlide>
         </View>
         <View style={styles.nav}>
-          <CircleButton icon="chevron.left" label="Previous month" onPress={() => setStart(addMonths(start, -1))} />
-          <CircleButton icon="chevron.right" label="Next month" disabled={isCurrent} onPress={() => setStart(addMonths(start, 1))} />
+          <CircleButton icon="chevron.left" label="Previous month" onPress={() => goTo(addMonths(start, -1), -1)} />
+          <CircleButton icon="chevron.right" label="Next month" disabled={isCurrent} onPress={() => goTo(addMonths(start, 1), 1)} />
           <Pressable accessibilityRole="button" accessibilityLabel="Settings" hitSlop={8} onPress={() => router.push('/settings')} style={styles.gear}>
             <SymbolView name="gearshape" tintColor={c.textMuted} size={22} />
           </Pressable>
@@ -77,58 +87,60 @@ export default function ThisMonth() {
           Couldn’t refresh: {error}
         </Txt>
       )}
-      <SummaryCard s={s} categories={categories} daysLeft={daysLeft} />
+      <MonthSlide period={start} direction={direction}>
+        <SummaryCard s={s} categories={categories} daysLeft={daysLeft} />
 
-      {banner && (
-        <View
-          style={[
-            styles.banner,
-            banner.tone === 'over'
-              ? { backgroundColor: c.overSoft, borderColor: c.overBar }
-              : { backgroundColor: c.warningSoft, borderColor: c.warnBar },
-          ]}>
-          <SymbolView name="exclamationmark.triangle" tintColor={banner.tone === 'over' ? c.over : c.warning} size={17} />
-          <Txt size={14} weight="medium" tone={banner.tone} style={{ flex: 1 }}>{banner.text}</Txt>
-        </View>
-      )}
-
-      <Heading right={<Txt size={13} tone="muted">Everyday spending, Mon to Sun</Txt>}>Weeks</Heading>
-      <Card>
-        {weeks.map((w, i) => (
-          <View key={w.from}>
-            {i > 0 && <Divider />}
-            <WeekRow
-              s={w}
-              n={i + 1}
-              state={w.from > today ? 'future' : w.to >= today ? 'now' : 'past'}
-              onPress={() => router.push({ pathname: '/week/[from]', params: { from: w.from, to: w.to } })}
-            />
+        {banner && (
+          <View
+            style={[
+              styles.banner,
+              banner.tone === 'over'
+                ? { backgroundColor: c.overSoft, borderColor: c.overBar }
+                : { backgroundColor: c.warningSoft, borderColor: c.warnBar },
+            ]}>
+            <SymbolView name="exclamationmark.triangle" tintColor={banner.tone === 'over' ? c.over : c.warning} size={17} />
+            <Txt size={14} weight="medium" tone={banner.tone} style={{ flex: 1 }}>{banner.text}</Txt>
           </View>
-        ))}
-      </Card>
+        )}
 
-      <Heading
-        right={
-          <Pressable accessibilityRole="link" hitSlop={10} onPress={() => router.navigate('/budgets')}>
-            <Txt size={14} weight="medium" tone="accent">Edit budgets</Txt>
-          </Pressable>
-        }>
-        By category
-      </Heading>
-      <Card>
-        {shown.map(({ cat, row }, i) => (
-          <View key={cat.id}>
-            {i > 0 && <Divider />}
-            <CategoryRow cat={cat} row={row} onPress={() => router.push({ pathname: '/category/[id]', params: { id: cat.id, month: start } })} />
-          </View>
-        ))}
-      </Card>
+        <Heading right={<Txt size={13} tone="muted">Everyday spending, Mon to Sun</Txt>}>Weeks</Heading>
+        <Card>
+          {weeks.map((w, i) => (
+            <View key={w.from}>
+              {i > 0 && <Divider />}
+              <WeekRow
+                s={w}
+                n={i + 1}
+                state={w.from > today ? 'future' : w.to >= today ? 'now' : 'past'}
+                onPress={() => router.push({ pathname: '/week/[from]', params: { from: w.from, to: w.to } })}
+              />
+            </View>
+          ))}
+        </Card>
 
-      {quiet.length > 0 && (
-        <Txt tone="faint" size={13} style={{ marginTop: Space.md, paddingHorizontal: 4 }}>
-          Nothing spent on {quiet.map((q) => q.cat.name).join(', ')}.
-        </Txt>
-      )}
+        <Heading
+          right={
+            <Pressable accessibilityRole="link" hitSlop={10} onPress={() => router.navigate('/budgets')}>
+              <Txt size={14} weight="medium" tone="accent">Edit budgets</Txt>
+            </Pressable>
+          }>
+          By category
+        </Heading>
+        <Card>
+          {shown.map(({ cat, row }, i) => (
+            <View key={cat.id}>
+              {i > 0 && <Divider />}
+              <CategoryRow cat={cat} row={row} onPress={() => router.push({ pathname: '/category/[id]', params: { id: cat.id, month: start } })} />
+            </View>
+          ))}
+        </Card>
+
+        {quiet.length > 0 && (
+          <Txt tone="faint" size={13} style={{ marginTop: Space.md, paddingHorizontal: 4 }}>
+            Nothing spent on {quiet.map((q) => q.cat.name).join(', ')}.
+          </Txt>
+        )}
+      </MonthSlide>
     </ScrollView>
   );
 }

@@ -1,5 +1,5 @@
 import { SymbolView } from 'expo-symbols';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 
 import type { PeriodSummary } from '@shared/budget';
 import { daysBetween } from '@shared/week';
@@ -8,7 +8,7 @@ import { Radius, Space } from '@/constants/theme';
 import { useColours } from '@/hooks/use-theme';
 import { days, money, rangeLabel, weekdayLabel } from '@/lib/money';
 
-import { Bar, Num, Txt } from './ui';
+import { Bar, Num, PressableScale, Txt } from './ui';
 
 /** One week of a month: everyday spending against its share of the budgets. */
 export function WeekRow({ s, n, state, onPress }: { s: PeriodSummary; n: number; state: 'past' | 'now' | 'future'; onPress: () => void }) {
@@ -25,12 +25,12 @@ export function WeekRow({ s, n, state, onPress }: { s: PeriodSummary; n: number;
   }
 
   return (
-    <Pressable
+    <PressableScale
       onPress={onPress}
       accessibilityRole="button"
       accessibilityLabel={`Week ${n}, ${rangeLabel(s.from, s.to)}. ${money(s.everyday_out)} everyday spending${s.total_budget ? ` of ${money(s.total_budget)}` : ''}. ${line}`}
-      style={({ pressed }) => [styles.row, { backgroundColor: pressed ? c.surfaceMuted : 'transparent', opacity: state === 'future' ? 0.75 : 1 }]}>
-      <View style={{ flex: 1, gap: 6 }}>
+      style={styles.row}>
+      <View style={{ flex: 1, gap: 6, opacity: state === 'future' ? 0.75 : 1 }}>
         <View style={styles.top}>
           <View style={styles.title}>
             <Txt size={14} weight="semibold">Week {n}</Txt>
@@ -50,7 +50,7 @@ export function WeekRow({ s, n, state, onPress }: { s: PeriodSummary; n: number;
         <Txt size={12} tone={over ? 'over' : 'muted'}>{line}</Txt>
       </View>
       <SymbolView name="chevron.right" tintColor={c.textFaint} size={14} weight="semibold" />
-    </Pressable>
+    </PressableScale>
   );
 }
 

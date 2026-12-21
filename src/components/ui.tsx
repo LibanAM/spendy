@@ -1,8 +1,41 @@
+import * as Haptics from 'expo-haptics';
 import { SymbolView, type SymbolViewProps } from 'expo-symbols';
-import { Pressable, StyleSheet, Text, View, type PressableProps, type TextProps, type ViewProps } from 'react-native';
+import { Platform, Pressable, StyleSheet, Text, View, type PressableProps, type StyleProp, type TextProps, type ViewProps, type ViewStyle } from 'react-native';
+import Animated, { useAnimatedStyle, useReducedMotion, useSharedValue, withTiming } from 'react-native-reanimated';
 
 import { Fonts, Radius, Space } from '@/constants/theme';
 import { useColours } from '@/hooks/use-theme';
+
+const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
+
+/**
+ * A Pressable that dips to 97% and dims to 85% while held (0.12 s), springs
+ * back on release, and gives a light tap on iPhone. With Reduce Motion on it
+ * only dims, and doesn't move.
+ */
+export function PressableScale({ style, onPressIn, onPressOut, ...rest }: Omit<PressableProps, 'style'> & { style?: StyleProp<ViewStyle> }) {
+  const reduce = useReducedMotion();
+  const down = useSharedValue(0);
+  const anim = useAnimatedStyle(() => ({
+    opacity: 1 - down.value * 0.15,
+    transform: reduce ? [] : [{ scale: 1 - down.value * 0.03 }],
+  }));
+  return (
+    <AnimatedPressable
+      {...rest}
+      onPressIn={(e) => {
+        down.set(withTiming(1, { duration: 120 }));
+        if (Platform.OS === 'ios') Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+        onPressIn?.(e);
+      }}
+      onPressOut={(e) => {
+        down.set(withTiming(0, { duration: 160 }));
+        onPressOut?.(e);
+      }}
+      style={[style, anim]}
+    />
+  );
+}
 
 type Tone = 'default' | 'muted' | 'faint' | 'accent' | 'over' | 'warning' | 'inverse';
 
