@@ -139,21 +139,6 @@ function summarise(
 }
 
 /**
- * The transactions behind a period's "money in" or "money out" total, newest
- * first. Uses the same rules as summarise(), so the list always adds up to the
- * figure shown.
- */
-export function periodFlow<T extends BudgetTxn>(txns: T[], from: ISODate, to: ISODate, direction: 'in' | 'out'): T[] {
-  return txns
-    .filter((t) => {
-      if (t.is_transfer || t.category_id === 'transfer') return false;
-      if (!inRange(t.booking_date, from, to)) return false;
-      return direction === 'in' ? t.amount > 0 : t.amount < 0 && !NON_SPENDING.has(t.category_id);
-    })
-    .sort((a, b) => (a.booking_date < b.booking_date ? 1 : a.booking_date > b.booking_date ? -1 : 0));
-}
-
-/**
  * Transfers between your own accounts: an outflow and an equal inflow on a
  * different account within 2 days. Returns the ids of both sides.
  */

@@ -343,7 +343,6 @@ function upgradeLocal(l: LocalState): LocalState {
       if (next.color === first.color) next = { ...next, color: now.color };
       if (next.emoji === first.emoji) next = { ...next, emoji: now.emoji };
       if (c.id === 'eating_out' && next.name === 'Eating out') next = { ...next, name: 'Eating Out' };
-      if (c.id === 'health' && next.color === '#8ECDE6') next = { ...next, color: now.color };
     }
     return next;
   });

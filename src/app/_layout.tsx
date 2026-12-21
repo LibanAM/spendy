@@ -99,7 +99,6 @@ function App({ fontsLoaded }: { fontsLoaded: boolean }) {
           options={{ title: 'Edit category', presentation: 'formSheet', sheetAllowedDetents: [0.85, 1], sheetGrabberVisible: true, headerShown: false }}
         />
         <Stack.Screen name="week/[from]" options={{ title: '' }} />
-        <Stack.Screen name="money/[kind]" options={{ title: '', headerBackTitle: 'Back', headerBackButtonDisplayMode: 'default' }} />
       </Stack>}
       <NotificationRouter enabled={!showLoader} />
       {updateReady && !showLoader && (
