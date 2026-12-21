@@ -39,9 +39,27 @@ export function monthShortLabel(start: string): string {
   return monthShort.format(new Date(start + 'T00:00:00Z'));
 }
 
-/** "14–20 Dec" for a range inside one month. */
+/** "14 – 20 Dec" for a range inside one month. */
 export function rangeLabel(from: string, to: string): string {
   const f = new Date(from + 'T00:00:00Z');
   const t = new Date(to + 'T00:00:00Z');
-  return from === to ? `${dayNum.format(f)} ${monthShort.format(f)}` : `${dayNum.format(f)}–${dayNum.format(t)} ${monthShort.format(t)}`;
+  return from === to ? `${dayNum.format(f)} ${monthShort.format(f)}` : `${dayNum.format(f)} – ${dayNum.format(t)} ${monthShort.format(t)}`;
+}
+
+const monthOnly = new Intl.DateTimeFormat('en-GB', { month: 'long', timeZone: 'UTC' });
+const weekdayShort = new Intl.DateTimeFormat('en-GB', { weekday: 'short', timeZone: 'UTC' });
+
+/** "December" */
+export function monthName(start: string): string {
+  return monthOnly.format(new Date(start + 'T00:00:00Z'));
+}
+
+/** "Mon" */
+export function weekdayLabel(iso: string): string {
+  return weekdayShort.format(new Date(iso + 'T00:00:00Z'));
+}
+
+/** "1 day" / "11 days" */
+export function days(n: number): string {
+  return `${n} ${n === 1 ? 'day' : 'days'}`;
 }

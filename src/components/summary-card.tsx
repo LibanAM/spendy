@@ -1,49 +1,92 @@
+import type { ReactNode } from 'react';
 import { StyleSheet, View } from 'react-native';
 
 import type { PeriodSummary } from '@shared/budget';
 
 import { Radius, Space } from '@/constants/theme';
 import { useColours } from '@/hooks/use-theme';
-import { money } from '@/lib/money';
+import { days, money } from '@/lib/money';
+import type { Category } from '@/lib/types';
 
-import { Bar, Num, Txt } from './ui';
+import { Num, Txt } from './ui';
 
-export function SummaryCard({ s, label }: { s: PeriodSummary; label?: string }) {
+const GOOD = '#8FE3D3';
+
+/**
+ * The dark card at the top of the month and week screens. A month shows all
+ * spending; a week shows everyday spending (bills are listed separately).
+ */
+export function SummaryCard({
+  s,
+  categories,
+  daysLeft,
+  children,
+}: {
+  s: PeriodSummary;
+  categories: Category[];
+  /** Days left in the month, today included; null for a past month. */
+  daysLeft?: number | null;
+  children?: ReactNode;
+}) {
   const c = useColours();
+  const month = s.kind === 'month';
   const budgeted = s.categories.filter((r) => r.budget != null);
   const spentInBudgets = budgeted.reduce((a, r) => a + r.spent, 0);
   const left = s.total_budget - spentInBudgets;
   const over = budgeted.filter((r) => r.status === 'over').length;
-  const ratio = s.total_budget ? spentInBudgets / s.total_budget : 0;
+  const pct = s.total_budget ? Math.round((spentInBudgets / s.total_budget) * 100) : 0;
+  const scale = Math.max(s.total_budget, spentInBudgets) || 1;
+  const colourOf = new Map(categories.map((x) => [x.id, x.color]));
+  const segments = budgeted.filter((r) => r.spent > 0).map((r) => ({ id: r.category_id, w: r.spent / scale, colour: colourOf.get(r.category_id) ?? c.textMuted }));
+
+  const leftText = !s.total_budget
+    ? 'No budgets set yet'
+    : (left >= 0 ? `${money(left)} left` : `${money(-left)} over`) + (daysLeft ? ` · ${days(daysLeft)} to go` : '');
+  const usedText = s.total_budget
+    ? `${pct}% used` + (!month && over ? ` · ${over} ${over === 1 ? 'category' : 'categories'} over` : '')
+    : '';
+
   return (
     <View style={[styles.card, { backgroundColor: c.summary }]}>
-      <Txt size={13} style={{ color: c.summaryMuted }} weight="medium">{label ?? (s.kind === 'month' ? 'Spent this month' : 'Spent this week')}</Txt>
-      <Num size={40} tone="inverse" style={{ marginTop: 2 }}>{money(s.money_out)}</Num>
-      <View style={{ marginTop: Space.md, marginBottom: Space.sm }}>
-        <Bar ratio={ratio} colour={ratio > 1 ? c.over : '#3CC3B2'} track={c.summaryTrack} height={10} />
+      <View style={styles.row}>
+        <Txt size={13} style={{ color: c.summaryMuted }}>{month ? 'Spent this month' : 'Everyday spending'}</Txt>
+        {s.total_budget > 0 && <Txt size={13} style={{ color: c.summaryMuted }}>of {money(s.total_budget)}</Txt>}
+      </View>
+      <Num size={40} tone="inverse" style={{ marginTop: 4, letterSpacing: -1 }}>
+        {money(month ? s.money_out : s.everyday_out)}
+      </Num>
+      <View
+        style={[styles.track, { backgroundColor: c.summaryTrack }]}
+        accessibilityRole="progressbar"
+        accessibilityValue={{ min: 0, max: 100, now: Math.min(pct, 100) }}>
+        {segments.map((x) => (
+          <View key={x.id} style={{ width: `${x.w * 100}%`, backgroundColor: x.colour }} />
+        ))}
       </View>
       <View style={styles.row}>
-        <Txt size={13} style={{ color: c.summaryMuted }}>
-          {s.total_budget ? (left >= 0 ? `${money(left)} left of ${money(s.total_budget, { whole: true })}` : `${money(-left)} over ${money(s.total_budget, { whole: true })}`) : 'No budgets set yet'}
-        </Txt>
-        {over > 0 && (
-          <View style={[styles.pill, { backgroundColor: c.over }]}>
-            <Txt size={12} weight="semibold" tone="inverse">{over} over</Txt>
+        <Txt size={13} weight="medium" style={{ color: left < 0 ? c.overBar : GOOD, flexShrink: 1 }}>{leftText}</Txt>
+        <Txt size={13} style={{ color: c.summaryMuted }}>{usedText}</Txt>
+      </View>
+      {month && (
+        <View style={[styles.split, { borderTopColor: c.summaryTrack }]}>
+          <View style={{ flex: 1, gap: 2 }}>
+            <Txt size={12} style={{ color: c.summaryMuted }}>Money in</Txt>
+            <Num size={16} tone="inverse">{money(s.money_in)}</Num>
           </View>
-        )}
-      </View>
-      <View style={[styles.divider, { backgroundColor: c.summaryTrack }]} />
-      <View style={styles.row}>
-        <Txt size={13} style={{ color: c.summaryMuted }}>Money in</Txt>
-        <Num size={16} tone="inverse" bold={false}>+{money(s.money_in)}</Num>
-      </View>
+          <View style={{ flex: 1, gap: 2 }}>
+            <Txt size={12} style={{ color: c.summaryMuted }}>Money out</Txt>
+            <Num size={16} tone="inverse">{money(s.money_out)}</Num>
+          </View>
+        </View>
+      )}
+      {children}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  card: { borderRadius: Radius.lg, padding: Space.xl },
-  row: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  pill: { borderRadius: Radius.pill, paddingHorizontal: 10, paddingVertical: 3 },
-  divider: { height: StyleSheet.hairlineWidth, marginVertical: Space.md },
+  card: { borderRadius: Radius.lg, padding: 18, gap: 12 },
+  row: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline', gap: Space.sm },
+  track: { height: 10, borderRadius: 5, overflow: 'hidden', flexDirection: 'row' },
+  split: { flexDirection: 'row', gap: 10, borderTopWidth: 1, paddingTop: 10 },
 });

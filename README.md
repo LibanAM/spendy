@@ -2,9 +2,9 @@
 
 An iPhone budgeting app for one person: it pulls transactions from your UK
 banks (Lloyds, Monzo, Revolut, Amex) through **Endute Connect**, sorts them into
-categories, shows a weekly (Monday to Sunday) breakdown against your budgets,
-and sends a push alert at your heads-up level (80% by default) and again when a
-category goes over.
+categories, shows each month against your monthly budgets (tap a week to see it
+Monday to Sunday), and sends a push alert at your heads-up level (80% by
+default) and again when a category goes over for the month.
 
 Built with Expo (React Native, TypeScript), so it is developed on Windows and
 compiled for iPhone on Expo's cloud Macs. The backend is Supabase.
@@ -23,20 +23,22 @@ The bank key (`edk_…`) lives only in Supabase secrets. The app never sees it.
 
 | Path | What it is |
 | --- | --- |
-| `src/app/(tabs)/index.tsx` | This week: summary card and category bars |
+| `src/app/(tabs)/index.tsx` | This month: summary card, its weeks, category bars |
+| `src/app/week/[from].tsx` | One week: everyday spending by day and category, bills paid, transactions |
 | `src/app/(tabs)/transactions.tsx` | All transactions, search |
-| `src/app/(tabs)/budgets.tsx` | Weekly budget per category, add a category |
-| `src/app/category/[id].tsx` | One category: its week, 6-week trend, edit budget |
+| `src/app/(tabs)/budgets.tsx` | Monthly budget per category, add a category |
+| `src/app/category/[id].tsx` | One category: its month, week by week, 6-month trend, edit budget |
 | `src/app/transaction/[id].tsx` | Move a transaction to another category, "always" rule, mark transfer |
-| `src/app/add-category.tsx` | New category: name, budget, colour, icon |
+| `src/app/add-category.tsx`, `edit-category/[id].tsx` | Add or change a category: any emoji, name, budget, colour |
 | `src/app/settings.tsx` | Sign in, linked banks, consent expiry, sync now, alert settings |
 | `src/components/cloud-loader.tsx` | Launch animation: drifting clouds, floating £ coins |
 | `src/lib/store.tsx` | App data: sample mode, or live from Supabase |
-| `supabase/functions/_shared/` | Week, budget and categorisation logic, shared by app and backend |
+| `supabase/functions/_shared/` | Month, week, budget and categorisation logic, shared by app and backend |
 | `supabase/functions/sync/` | The bank sync and alert sender |
 | `supabase/functions/endute-webhook/` | Runs the sync when Endute says new data arrived |
 | `supabase/migrations/` | Database tables, security rules, 4-hourly schedule |
 | `scripts/endute-check.mjs` | Prints your accounts and transactions to prove the bank link |
+| `.github/workflows/deploy.yml` | Puts every change live: Supabase, then an app update or a new TestFlight build |
 
 Until the backend is connected, the app runs on **sample data** so you can try
 every screen. Budgets and categories you change are saved on the phone.
@@ -122,23 +124,45 @@ In the Endute portal → Webhooks, add
 ### 5. TestFlight
 
 ```powershell
-eas build --profile production --platform ios
-eas submit --platform ios
+npm run ship    # eas build --platform ios --profile production --auto-submit
 ```
+
+## Updates (automatic)
+
+Every push to `main` runs `.github/workflows/deploy.yml` on GitHub:
+
+1. **Supabase**: `supabase db push` and the two Edge Functions are deployed.
+2. **The app**: if the TestFlight build on your phone can take the change, it
+   gets an over-the-air update. Spendy downloads it next time you open it and
+   shows **New version ready · Tap to restart** (or applies it on the next
+   launch). If the change needs a new build (icon, splash screen, a new native
+   package), a new build is made and sent to TestFlight; update it from the
+   TestFlight app.
+
+One-time setup: GitHub secrets `EXPO_TOKEN` and `SUPABASE_ACCESS_TOKEN`
+(Settings → Secrets and variables → Actions), and the App Store Connect API key
+stored on Expo with `eas credentials --platform ios` → production → App Store
+Connect: Manage your API Key. Each run is listed under the repo's **Actions**
+tab. If one fails, `scripts/update.ps1` does the Supabase part from your PC.
 
 ## How the numbers work
 
-- **Week**: Monday to Sunday, UK dates.
-- **Monthly bills** (Bills and Subscriptions): each payment counts 12 ÷ 52 of its
-  amount in every week within a month of it, so rent doesn't make one week look
-  terrible.
+- **Budgets are monthly**, for calendar months (the 1st to the last day).
+  Weekly budgets set before 21 Dec 2026 were converted at × 52 ÷ 12.
+- **Weeks** run Monday to Sunday (UK dates) and are cut at the month's edges,
+  so a month's weeks add up exactly to the month.
+- **A week's budget** is the month's everyday budgets shared out by day: a
+  7-day week in a 31-day month gets 7/31 of each.
+- **Monthly bills** (Bills and Subscriptions) count only against the month. A
+  week lists what was paid in it but gives them no weekly budget, so rent
+  never makes one week look over.
 - **Money in** is shown for information and never raises a budget.
 - **Transfers** between your own accounts (equal and opposite, within 2 days)
   don't count as spending. You can mark or unmark any transaction.
 - **Categorising**: your own rules first ("always use this for Tesco"), then
   Endute's category (for example "Food & Dining > Groceries"), then a starter
   list of UK merchants, then the card's merchant code, else Other.
-- **Alerts**: once per category per level per week.
+- **Alerts**: about monthly budgets, once per category per level per month.
 
 ## Checks
 

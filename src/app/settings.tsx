@@ -147,7 +147,7 @@ export default function Settings() {
           <Switch value={settings.notify_over} onValueChange={(v) => updateSettings({ notify_over: v })} trackColor={{ true: c.accent }} />
         </View>
       </Card>
-      <Txt tone="faint" size={12} style={styles.note}>Each alert is sent once per category per week.</Txt>
+      <Txt tone="faint" size={12} style={styles.note}>Alerts are about monthly budgets. Each one is sent once per category per month.</Txt>
 
       {custom.length > 0 && (
         <>

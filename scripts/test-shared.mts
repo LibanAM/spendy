@@ -47,21 +47,29 @@ assert.equal(mb.status, 'warning');
 assert.equal(m.money_in, 2000); // shown, never added to budgets
 assert.equal(m.total_budget, 960);
 
-// Week 14–20 Dec: 7/31 of each monthly budget; the £600 bill spread by days.
+// Week 14–20 Dec: 7/31 of each everyday budget; bills only count against the month.
 const w = summariseWeek('2026-12-14', '2026-12-20', txns, cats, 0.8);
 const wg = w.categories.find((r) => r.category_id === 'groceries')!;
 const wb = w.categories.find((r) => r.category_id === 'bills')!;
 assert.equal(wg.spent, 45);
 assert.equal(wg.budget, 70); // 310 × 7/31
-assert.equal(wb.budget, 146.77); // 650 × 7/31
-assert.equal(wb.spent, 137.99); // 600 × 7 ÷ 30.4375
+assert.equal(wb.budget, null);
+assert.equal(wb.monthly_only, true);
+assert.equal(wb.spent, 0); // rent went out on the 1st, not this week
+assert.equal(w.total_budget, 70);
 assert.equal(w.money_in, 2000);
 
-// Weeks of a month add up to the month for ordinary categories.
-const weeksTotal = weeksOfMonth('2026-12-01')
-  .map((x) => summariseWeek(x.from, x.to, txns, cats, 0.8).categories.find((r) => r.category_id === 'groceries')!.spent)
-  .reduce((p, n) => p + n, 0);
-assert.equal(weeksTotal, 275);
+// The week the rent goes out lists it under bills, with no weekly budget.
+const w1 = summariseWeek('2026-12-01', '2026-12-06', txns, cats, 0.8);
+assert.equal(w1.bills_out, 600);
+assert.equal(w1.everyday_out, 0);
+assert.equal(w1.categories.find((r) => r.category_id === 'bills')!.status, 'none');
+
+// A month's weeks add up exactly to the month, bills included.
+const weeks = weeksOfMonth('2026-12-01').map((x) => summariseWeek(x.from, x.to, txns, cats, 0.8));
+assert.equal(weeks.reduce((p, x) => p + x.money_out, 0), m.money_out);
+assert.equal(m.money_out, 875);
+assert.equal(weeks.reduce((p, x) => p + x.total_budget, 0), 310); // everyday budgets share out exactly
 
 // Transfers: equal and opposite on different accounts within 2 days.
 const t = detectTransfers([

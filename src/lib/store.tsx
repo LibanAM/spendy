@@ -9,7 +9,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { ruleKeyFor } from '@shared/categorise';
 import { addMonths, monthStart, todayLondon } from '@shared/week';
 
-import { DEFAULT_CATEGORIES, slugify } from './categories';
+import { DEFAULT_CATEGORIES, OLD_BUILTIN_LOOK, slugify } from './categories';
 import { SAMPLE_ACCOUNTS, buildSampleTransactions } from './sample-data';
 import { supabase } from './supabase';
 import type { Account, Category, DataSource, Rule, Settings, Transaction } from './types';
@@ -38,7 +38,7 @@ interface Store {
   error: string | null;
   setBudget(categoryId: string, amount: number | null): Promise<void>;
   addCategory(input: { name: string; emoji: string; color: string; monthly_budget: number | null }): Promise<Category>;
-  updateCategory(id: string, patch: Partial<Pick<Category, 'name' | 'emoji' | 'color' | 'spread_monthly'>>): Promise<void>;
+  updateCategory(id: string, patch: Partial<Pick<Category, 'name' | 'emoji' | 'color' | 'spread_monthly' | 'monthly_budget'>>): Promise<void>;
   deleteCategory(id: string): Promise<void>;
   recategorise(txnId: string, categoryId: string, remember: boolean): Promise<void>;
   setTransfer(txnId: string, isTransfer: boolean): Promise<void>;
@@ -324,13 +324,27 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }
 
-/** Phones that saved weekly budgets before the switch to monthly: convert them (× 52 ÷ 12). */
+/**
+ * Bring phone-saved data up to date: weekly budgets become monthly (× 52 ÷ 12),
+ * and built-in categories still in the first design's colours and icons move
+ * to the pastel look. Anything the user changed is left alone.
+ */
 function upgradeLocal(l: LocalState): LocalState {
   const categories = l.categories.map((c) => {
+    let next = c;
     const old = (c as Category & { weekly_budget?: number | null }).weekly_budget;
-    if (c.monthly_budget !== undefined || old === undefined) return c;
-    const { weekly_budget: _drop, ...rest } = c as Category & { weekly_budget?: number | null };
-    return { ...rest, monthly_budget: old == null ? null : Math.round((old * 52) / 12) };
+    if (c.monthly_budget === undefined && old !== undefined) {
+      const { weekly_budget: _drop, ...rest } = c as Category & { weekly_budget?: number | null };
+      next = { ...rest, monthly_budget: old == null ? null : Math.round((old * 52) / 12) };
+    }
+    const first = OLD_BUILTIN_LOOK[c.id];
+    const now = DEFAULT_CATEGORIES.find((d) => d.id === c.id);
+    if (c.builtin && first && now) {
+      if (next.color === first.color) next = { ...next, color: now.color };
+      if (next.emoji === first.emoji) next = { ...next, emoji: now.emoji };
+      if (c.id === 'eating_out' && next.name === 'Eating out') next = { ...next, name: 'Eating Out' };
+    }
+    return next;
   });
   return { ...l, categories };
 }

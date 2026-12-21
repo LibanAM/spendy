@@ -7,6 +7,12 @@
     "icon": "./assets/images/icon.png",
     "scheme": "spendy",
     "userInterfaceStyle": "automatic",
+    "runtimeVersion": {
+      "policy": "fingerprint"
+    },
+    "updates": {
+      "url": "https://u.expo.dev/5d0382cc-5c6d-487a-8b23-2b74754213cf"
+    },
     "ios": {
       "bundleIdentifier": "com.libanam.spendy",
       "supportsTablet": false,
@@ -45,6 +51,11 @@
     "experiments": {
       "typedRoutes": true,
       "reactCompiler": true
+    },
+    "extra": {
+      "eas": {
+        "projectId": "5d0382cc-5c6d-487a-8b23-2b74754213cf"
+      }
     }
   }
 }

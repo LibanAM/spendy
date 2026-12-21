@@ -5,11 +5,13 @@ import { DarkTheme, DefaultTheme, Stack, ThemeProvider } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import { useCallback, useEffect, useState } from 'react';
-import { Platform, useColorScheme } from 'react-native';
+import { Platform, Pressable, StyleSheet, Text, useColorScheme } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { CloudLoader } from '@/components/cloud-loader';
 import { NotificationRouter } from '@/components/notification-router';
-import { Fonts, Palette } from '@/constants/theme';
+import { Fonts, Palette, Radius } from '@/constants/theme';
+import { useOtaUpdates } from '@/lib/app-updates';
 import { enablePush, pushPermission } from '@/lib/notifications';
 import { StoreProvider, useStore } from '@/lib/store';
 
@@ -50,6 +52,8 @@ function App({ fontsLoaded }: { fontsLoaded: boolean }) {
   }, [userId]);
   const [showLoader, setShowLoader] = useState(true);
   const done = useCallback(() => setShowLoader(false), []);
+  const { updateReady, restart } = useOtaUpdates(showLoader);
+  const insets = useSafeAreaInsets();
 
 
   const base = scheme === 'dark' ? DarkTheme : DefaultTheme;
@@ -80,9 +84,27 @@ function App({ fontsLoaded }: { fontsLoaded: boolean }) {
           name="add-category"
           options={{ title: 'New category', presentation: 'formSheet', sheetAllowedDetents: [0.85, 1], sheetGrabberVisible: true, headerShown: false }}
         />
+        <Stack.Screen
+          name="edit-category/[id]"
+          options={{ title: 'Edit category', presentation: 'formSheet', sheetAllowedDetents: [0.85, 1], sheetGrabberVisible: true, headerShown: false }}
+        />
+        <Stack.Screen name="week/[from]" options={{ title: '' }} />
       </Stack>
       <NotificationRouter enabled={!showLoader} />
+      {updateReady && !showLoader && (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="A new version of Spendy is ready. Tap to restart."
+          onPress={restart}
+          style={[styles.update, { bottom: insets.bottom + 64, backgroundColor: c.accent }]}>
+          <Text style={{ color: scheme === 'dark' ? c.ground : '#FFFFFF', fontFamily: Fonts.semibold, fontSize: 14 }}>New version ready · Tap to restart</Text>
+        </Pressable>
+      )}
       {showLoader && <CloudLoader ready={ready} onDone={done} />}
     </ThemeProvider>
   );
 }
+
+const styles = StyleSheet.create({
+  update: { position: 'absolute', alignSelf: 'center', borderRadius: Radius.pill, paddingHorizontal: 18, paddingVertical: 10 },
+});

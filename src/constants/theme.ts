@@ -17,6 +17,8 @@ export const Palette = {
     warningSoft: '#FBF0DC',
     over: '#C2410C',
     overSoft: '#FCE7DC',
+    overBar: '#F08F6A',
+    warnBar: '#EDBE6A',
     track: '#ECEAE4',
     summary: '#16181D',
     summaryText: '#FFFFFF',
@@ -41,6 +43,8 @@ export const Palette = {
     warningSoft: '#33280F',
     over: '#FF7A45',
     overSoft: '#3A1D10',
+    overBar: '#F7A383',
+    warnBar: '#F0C87A',
     track: '#262A31',
     summary: '#1D3B37',
     summaryText: '#FFFFFF',
@@ -67,9 +71,9 @@ export const Fonts = {
 export const Space = { xs: 4, sm: 8, md: 12, lg: 16, xl: 24, xxl: 32 } as const;
 export const Radius = { sm: 8, md: 14, lg: 20, pill: 999 } as const;
 
-/** Colour for a category's bar given its status. */
+/** Colour for a category's bar given its status (pastel; text uses c.over / c.warning). */
 export function statusColour(c: Colours, status: 'none' | 'ok' | 'warning' | 'over', base: string) {
-  if (status === 'over') return c.over;
-  if (status === 'warning') return c.warning;
+  if (status === 'over') return c.overBar;
+  if (status === 'warning') return c.warnBar;
   return base;
 }
