@@ -67,7 +67,10 @@ jobs:
       - run: npm install --global eas-cli@latest
       - name: Check the app's Supabase address is set for production
         run: |
-          if ! eas env:list production --format short --non-interactive 2>/dev/null | grep -q '^EXPO_PUBLIC_SUPABASE_URL'; then
+          set -o pipefail
+          VARS=$(eas env:list production --format short | sed -E 's/\x1b\[[0-9;]*m//g') || exit 1
+          echo "$VARS" | sed -E 's/=.*//'
+          if ! echo "$VARS" | grep -q '^EXPO_PUBLIC_SUPABASE_URL'; then
             echo "::error::EXPO_PUBLIC_SUPABASE_URL isn't set for the production environment on expo.dev, so the app would show sample data. Add it with eas env:create (see README)."
             exit 1
           fi
