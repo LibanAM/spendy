@@ -4,7 +4,7 @@
 
 import * as SplashScreen from 'expo-splash-screen';
 import { useEffect, useState } from 'react';
-import { Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import { Image, Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import Animated, {
   Easing,
   FadeOut,
@@ -62,8 +62,8 @@ export function CloudLoader({ ready, onDone }: { ready: boolean; onDone: () => v
               <Coin key={i} {...coin} colour={c.gold} still={reduce} />
             ))}
           </View>
-          <View style={[styles.icon, { backgroundColor: c.accent, shadowColor: c.accent }]}>
-            <Text style={styles.iconText}>£</Text>
+          <View style={[styles.icon, { shadowColor: c.accent }]}>
+            <Image source={require('@/assets/images/logo.png')} style={styles.logo} accessibilityIgnoresInvertColors />
           </View>
           <Text style={[styles.brand, { color: c.text }]}>Spendy</Text>
           <Text style={[styles.title, { color: c.textMuted }]}>Getting your week ready</Text>
@@ -144,7 +144,7 @@ const styles = StyleSheet.create({
     width: 96, height: 96, borderRadius: 28, alignItems: 'center', justifyContent: 'center',
     shadowOpacity: 0.35, shadowRadius: 24, shadowOffset: { width: 0, height: 10 },
   },
-  iconText: { color: '#FFFFFF', fontSize: 52, fontFamily: Fonts.numBold, marginTop: -4 },
+  logo: { width: 96, height: 96, borderRadius: 22 },
   brand: { fontFamily: Fonts.numBold, fontSize: 30, marginBottom: -14 },
   title: { fontFamily: Fonts.medium, fontSize: 16 },
   track: { width: 180, height: 6, borderRadius: Radius.pill, overflow: 'hidden' },
