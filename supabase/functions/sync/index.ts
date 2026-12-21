@@ -25,7 +25,8 @@ const OVERLAP_DAYS = 10; // re-read recent days so late-settling items aren't mi
 Deno.serve(async (req) => {
   const db = createClient(SUPABASE_URL, SERVICE_KEY, { auth: { persistSession: false } });
 
-  if (!(await authorised(req, db))) return json({ error: 'unauthorised' }, 401);
+  const denied = await checkCaller(req, db);
+  if (denied) return json({ error: denied }, 401);
 
   const { data: run } = await db.from('sync_runs').insert({}).select('id').single();
   try {
@@ -39,13 +40,18 @@ Deno.serve(async (req) => {
   }
 });
 
-async function authorised(req: Request, db: SupabaseClient): Promise<boolean> {
-  if (SYNC_SECRET && req.headers.get('x-sync-secret') === SYNC_SECRET) return true;
+/** Returns null when the caller may run the sync, else a plain reason. */
+async function checkCaller(req: Request, db: SupabaseClient): Promise<string | null> {
+  const secret = req.headers.get('x-sync-secret');
+  if (secret) return SYNC_SECRET && secret === SYNC_SECRET ? null : 'The sync secret does not match SYNC_SECRET.';
   // "Sync now" from the app: a signed-in user's token, and only the owner.
   const token = req.headers.get('Authorization')?.replace(/^Bearer\s+/i, '');
-  if (!token) return false;
-  const { data } = await db.auth.getUser(token);
-  return data.user?.id === OWNER_USER_ID;
+  if (!token) return 'Not signed in.';
+  const { data, error } = await db.auth.getUser(token);
+  if (error || !data.user) return 'Your sign-in has expired. Sign out and back in.';
+  if (!OWNER_USER_ID) return `OWNER_USER_ID is not set. Run: supabase secrets set OWNER_USER_ID=${data.user.id} --remote`;
+  if (data.user.id !== OWNER_USER_ID) return `This account (${data.user.id}) is not OWNER_USER_ID. Run: supabase secrets set OWNER_USER_ID=${data.user.id} --remote`;
+  return null;
 }
 
 export async function sync(db: SupabaseClient, userId: string) {

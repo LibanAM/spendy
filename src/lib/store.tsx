@@ -298,7 +298,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     try {
       if (live) {
         const { error: e } = await live.functions.invoke('sync', { body: { source: 'app' } });
-        if (e) throw new Error(e.message);
+        if (e) throw new Error(await functionErrorText(e));
       } else {
         await new Promise((r) => setTimeout(r, 900)); // sample mode: nothing to fetch
       }
@@ -320,6 +320,22 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   );
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
+}
+
+/** The sync explains a refusal in its JSON body; show that, not "non-2xx status". */
+async function functionErrorText(e: { message: string; context?: unknown }): Promise<string> {
+  const res = e.context;
+  if (res instanceof Response) {
+    try {
+      const body = await res.clone().json();
+      if (body?.error) return String(body.error);
+      if (body?.message) return `Sync ${res.status}: ${body.message}`;
+    } catch {
+      /* not JSON */
+    }
+    return `Sync failed (${res.status})`;
+  }
+  return e.message;
 }
 
 async function check(p: PromiseLike<{ error: { message: string } | null }>) {
