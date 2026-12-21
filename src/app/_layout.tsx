@@ -53,6 +53,16 @@ function App({ fontsLoaded }: { fontsLoaded: boolean }) {
   const [showLoader, setShowLoader] = useState(true);
   const done = useCallback(() => setShowLoader(false), []);
   const { updateReady, restart } = useOtaUpdates(showLoader);
+
+  // Build the screens behind the loader a moment after it is showing, not in
+  // the same breath: drawing the whole month screen while the loader starts
+  // up is what made the opening animation stutter.
+  const [appMounted, setAppMounted] = useState(false);
+  useEffect(() => {
+    if (!ready) return;
+    const t = setTimeout(() => setAppMounted(true), 700);
+    return () => clearTimeout(t);
+  }, [ready]);
   const insets = useSafeAreaInsets();
 
 
@@ -64,7 +74,7 @@ function App({ fontsLoaded }: { fontsLoaded: boolean }) {
   return (
     <ThemeProvider value={theme}>
       <StatusBar style={scheme === 'dark' ? 'light' : 'dark'} />
-      <Stack
+      {(appMounted || !showLoader) && <Stack
         screenOptions={{
           headerTintColor: c.accent,
           headerTitleStyle: { fontFamily: Fonts.semibold, color: c.text },
@@ -73,7 +83,7 @@ function App({ fontsLoaded }: { fontsLoaded: boolean }) {
           contentStyle: { backgroundColor: c.ground },
           headerBackButtonDisplayMode: 'minimal',
         }}>
-        <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
+        <Stack.Screen name="(tabs)" options={{ headerShown: false, title: 'Month' }} />
         <Stack.Screen name="category/[id]" options={{ title: '' }} />
         <Stack.Screen name="settings" options={{ title: 'Settings' }} />
         <Stack.Screen
@@ -89,7 +99,7 @@ function App({ fontsLoaded }: { fontsLoaded: boolean }) {
           options={{ title: 'Edit category', presentation: 'formSheet', sheetAllowedDetents: [0.85, 1], sheetGrabberVisible: true, headerShown: false }}
         />
         <Stack.Screen name="week/[from]" options={{ title: '' }} />
-      </Stack>
+      </Stack>}
       <NotificationRouter enabled={!showLoader} />
       {updateReady && !showLoader && (
         <Pressable

@@ -1,5 +1,5 @@
 import { useRef, useState, type ComponentRef } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Alert, Pressable, ScrollView, StyleSheet, Text, TextInput, View, type LayoutChangeEvent } from 'react-native';
 
 import { Fonts, Radius, Space } from '@/constants/theme';
 import { useColours } from '@/hooks/use-theme';
@@ -26,6 +26,7 @@ export function CategoryForm({
   takenNames,
   submitLabel,
   onSubmit,
+  onDelete,
 }: {
   title: string;
   initial: CategoryDraft;
@@ -33,6 +34,8 @@ export function CategoryForm({
   takenNames: Set<string>;
   submitLabel: string;
   onSubmit: (d: CategoryDraft) => Promise<void>;
+  /** When given, shows a Delete button (it should do the deleting and close the sheet). */
+  onDelete?: () => Promise<void>;
 }) {
   const c = useColours();
   const [name, setName] = useState(initial.name);
@@ -41,6 +44,19 @@ export function CategoryForm({
   const [budget, setBudget] = useState(initial.monthly_budget != null ? String(initial.monthly_budget) : '');
   const [saving, setSaving] = useState(false);
   const emojiInput = useRef<ComponentRef<typeof TextInput>>(null);
+  const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
+  const fieldTops = useRef<Record<string, number>>({});
+
+  // The keyboard covers the lower half of the sheet, so when a field gets
+  // focus, scroll it up to the top part of the visible area.
+  const track = (key: string, e: LayoutChangeEvent) => {
+    fieldTops.current[key] = e.nativeEvent.layout.y;
+  };
+  const reveal = (key: string) => {
+    const y = fieldTops.current[key];
+    if (y == null) return;
+    setTimeout(() => scroll.current?.scrollTo({ y: Math.max(0, y - 90), animated: true }), 120);
+  };
 
   const clash = takenNames.has(name.trim().toLowerCase());
   const canSave = name.trim().length > 0 && !clash && !!emoji && !saving;
@@ -55,8 +71,20 @@ export function CategoryForm({
     }
   };
 
+  const confirmDelete = () =>
+    Alert.alert(`Delete ${name.trim() || 'this category'}?`, 'Its transactions move to Other, and its budget is removed.', [
+      { text: 'Cancel', style: 'cancel' },
+      { text: 'Delete', style: 'destructive', onPress: () => void onDelete?.() },
+    ]);
+
   return (
-    <ScrollView style={{ backgroundColor: c.ground }} contentContainerStyle={{ padding: Space.xl, paddingBottom: 60 }} keyboardShouldPersistTaps="handled">
+    <ScrollView
+      ref={scroll}
+      style={{ backgroundColor: c.ground }}
+      contentContainerStyle={{ padding: Space.xl, paddingBottom: 60 }}
+      keyboardShouldPersistTaps="handled"
+      keyboardDismissMode="on-drag"
+      automaticallyAdjustKeyboardInsets>
       <Txt size={22} weight="bold">{title}</Txt>
 
       <View style={styles.preview}>
@@ -69,6 +97,8 @@ export function CategoryForm({
       <SectionTitle>Icon</SectionTitle>
       <TextInput
         ref={emojiInput}
+        onFocus={() => reveal('icon')}
+        onLayout={(e) => track('icon', e)}
         value={emoji}
         onChangeText={(t) => setEmoji(lastEmoji(t))}
         placeholder="Type any emoji"
@@ -97,6 +127,8 @@ export function CategoryForm({
 
       <SectionTitle>Name</SectionTitle>
       <TextInput
+        onFocus={() => reveal('name')}
+        onLayout={(e) => track('name', e)}
         value={name}
         onChangeText={setName}
         placeholder="e.g. Pets, Gifts, Travel"
@@ -108,9 +140,10 @@ export function CategoryForm({
       {clash && <Txt tone="over" size={12} style={{ marginTop: 4 }}>You already have a category with that name.</Txt>}
 
       <SectionTitle>Monthly budget (optional)</SectionTitle>
-      <View style={[styles.input, styles.moneyRow, { backgroundColor: c.surface, borderColor: c.border }]}>
+      <View onLayout={(e) => track('budget', e)} style={[styles.input, styles.moneyRow, { backgroundColor: c.surface, borderColor: c.border }]}>
         <Txt tone="muted" size={17}>£</Txt>
         <TextInput
+          onFocus={() => reveal('budget')}
           value={budget}
           onChangeText={setBudget}
           keyboardType="decimal-pad"
@@ -137,6 +170,7 @@ export function CategoryForm({
       </View>
 
       <Button title={submitLabel} onPress={save} disabled={!canSave} style={{ marginTop: Space.xl }} />
+      {onDelete && <Button title="Delete category" kind="danger" onPress={confirmDelete} style={{ marginTop: Space.md }} />}
       <KeyboardDoneBar />
     </ScrollView>
   );

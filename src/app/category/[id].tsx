@@ -63,6 +63,7 @@ export default function CategoryDetail() {
       <Stack.Screen
         options={{
           title: '',
+          headerBackTitle: 'Back',
           headerBackButtonDisplayMode: 'default',
           headerRight: () => (
             <Pressable accessibilityRole="button" hitSlop={10} onPress={() => router.push({ pathname: '/edit-category/[id]', params: { id: cat.id } })}>

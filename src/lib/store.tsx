@@ -215,7 +215,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const deleteCategory = useCallback<Store['deleteCategory']>(
     async (id) => {
       const cat = categories.find((c) => c.id === id);
-      if (!cat || cat.builtin) return;
+      if (!cat || id === 'other') return; // 'Other' is where deleted categories' transactions go
       const next = categories.filter((c) => c.id !== id);
       setCategories(next);
       setTransactions((ts) => ts.map((t) => (t.category_id === id ? { ...t, category_id: 'other' } : t)));
