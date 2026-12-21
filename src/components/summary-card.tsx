@@ -1,7 +1,5 @@
-import { router } from 'expo-router';
-import { SymbolView } from 'expo-symbols';
 import type { ReactNode } from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 
 import type { PeriodSummary } from '@shared/budget';
 
@@ -70,9 +68,15 @@ export function SummaryCard({
         <Txt size={13} style={{ color: c.summaryMuted }}>{usedText}</Txt>
       </View>
       {month && (
-        <View style={styles.tiles}>
-          <FlowTile label="Money in" amount={s.money_in} kind="in" month={s.from} />
-          <FlowTile label="Money out" amount={s.money_out} kind="out" month={s.from} />
+        <View style={[styles.split, { borderTopColor: c.summaryTrack }]}>
+          <View style={{ flex: 1, gap: 2 }}>
+            <Txt size={12} style={{ color: c.summaryMuted }}>Money in</Txt>
+            <Num size={16} tone="inverse">{money(s.money_in)}</Num>
+          </View>
+          <View style={{ flex: 1, gap: 2 }}>
+            <Txt size={12} style={{ color: c.summaryMuted }}>Money out</Txt>
+            <Num size={16} tone="inverse">{money(s.money_out)}</Num>
+          </View>
         </View>
       )}
       {children}
@@ -80,28 +84,9 @@ export function SummaryCard({
   );
 }
 
-/** Small tappable box under the month total: opens every payment in or out for that month. */
-function FlowTile({ label, amount, kind, month }: { label: string; amount: number; kind: 'in' | 'out'; month: string }) {
-  const c = useColours();
-  return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={`${label} ${money(amount)}. Show all.`}
-      onPress={() => router.push({ pathname: '/money/[kind]', params: { kind, month } })}
-      style={({ pressed }) => [styles.tile, { backgroundColor: c.summaryTile, opacity: pressed ? 0.8 : 1 }]}>
-      <View style={{ flex: 1, gap: 2 }}>
-        <Txt size={12} style={{ color: c.summaryMuted }}>{label}</Txt>
-        <Num size={16} tone="inverse" numberOfLines={1} adjustsFontSizeToFit>{money(amount)}</Num>
-      </View>
-      <SymbolView name="chevron.right" tintColor={c.summaryMuted} size={12} weight="semibold" />
-    </Pressable>
-  );
-}
-
 const styles = StyleSheet.create({
   card: { borderRadius: Radius.lg, padding: 18, gap: 12 },
   row: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline', gap: Space.sm },
   track: { height: 10, borderRadius: 5, overflow: 'hidden', flexDirection: 'row' },
-  tiles: { flexDirection: 'row', gap: 10 },
-  tile: { flex: 1, flexBasis: 0, flexDirection: 'row', alignItems: 'center', gap: 6, borderRadius: Radius.md, paddingHorizontal: 12, paddingVertical: 10 },
+  split: { flexDirection: 'row', gap: 10, borderTopWidth: 1, paddingTop: 10 },
 });

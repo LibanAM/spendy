@@ -17,7 +17,6 @@ export default function EditCategory() {
       initial={{ name: cat.name, emoji: cat.emoji, color: cat.color, monthly_budget: cat.monthly_budget }}
       takenNames={new Set(categories.filter((x) => x.id !== cat.id).map((x) => x.name.toLowerCase()))}
       submitLabel="Save"
-      usedColours={new Set(categories.filter((x) => x.id !== cat.id).map((x) => x.color.toLowerCase()))}
       onDelete={
         cat.id === 'other'
           ? undefined

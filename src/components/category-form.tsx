@@ -26,7 +26,6 @@ export function CategoryForm({
   takenNames,
   submitLabel,
   onSubmit,
-  usedColours,
   onDelete,
 }: {
   title: string;
@@ -35,8 +34,6 @@ export function CategoryForm({
   takenNames: Set<string>;
   submitLabel: string;
   onSubmit: (d: CategoryDraft) => Promise<void>;
-  /** Colours other categories already use; they're shown faded so each category can stand out. */
-  usedColours?: Set<string>;
   /** When given, shows a Delete button (it should do the deleting and close the sheet). */
   onDelete?: () => Promise<void>;
 }) {
@@ -64,7 +61,6 @@ export function CategoryForm({
   const clash = takenNames.has(name.trim().toLowerCase());
   const canSave = name.trim().length > 0 && !clash && !!emoji && !saving;
   const swatches = CATEGORY_COLOURS.includes(colour) ? CATEGORY_COLOURS : [colour, ...CATEGORY_COLOURS];
-  const used = usedColours ?? new Set<string>();
 
   const save = async () => {
     setSaving(true);
@@ -168,14 +164,10 @@ export function CategoryForm({
             accessibilityLabel={`Colour ${col}`}
             accessibilityState={{ selected: colour === col }}
             onPress={() => setColour(col)}
-            style={[
-              styles.swatch,
-              { backgroundColor: col, borderColor: colour === col ? c.text : 'transparent', opacity: used.has(col.toLowerCase()) && colour !== col ? 0.35 : 1 },
-            ]}
+            style={[styles.swatch, { backgroundColor: col, borderColor: colour === col ? c.text : 'transparent' }]}
           />
         ))}
       </View>
-      {used.size > 0 && <Txt size={12} tone="faint" style={{ marginTop: 8 }}>Faded colours are already used by another category.</Txt>}
 
       <Button title={submitLabel} onPress={save} disabled={!canSave} style={{ marginTop: Space.xl }} />
       {onDelete && <Button title="Delete category" kind="danger" onPress={confirmDelete} style={{ marginTop: Space.md }} />}
@@ -190,6 +182,6 @@ const styles = StyleSheet.create({
   emojiInput: { fontSize: 24, textAlign: 'center' },
   moneyRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   wrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
-  swatch: { width: 40, height: 40, borderRadius: 20, borderWidth: 3 },
+  swatch: { width: 44, height: 44, borderRadius: 22, borderWidth: 3 },
   emoji: { width: 46, height: 46, borderRadius: Radius.sm, alignItems: 'center', justifyContent: 'center', borderWidth: 1 },
 });

@@ -1,7 +1,7 @@
 import { router } from 'expo-router';
 
 import { CategoryForm } from '@/components/category-form';
-import { nextFreeColour } from '@/lib/categories';
+import { CATEGORY_COLOURS } from '@/lib/categories';
 import { useStore } from '@/lib/store';
 
 export default function AddCategory() {
@@ -9,8 +9,7 @@ export default function AddCategory() {
   return (
     <CategoryForm
       title="New category"
-      initial={{ name: '', emoji: '🎁', color: nextFreeColour(categories.map((x) => x.color)), monthly_budget: null }}
-      usedColours={new Set(categories.map((x) => x.color.toLowerCase()))}
+      initial={{ name: '', emoji: '🎁', color: CATEGORY_COLOURS[categories.length % CATEGORY_COLOURS.length], monthly_budget: null }}
       takenNames={new Set(categories.map((x) => x.name.toLowerCase()))}
       submitLabel="Add category"
       onSubmit={async (d) => {
