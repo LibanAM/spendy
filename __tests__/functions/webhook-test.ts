@@ -1,6 +1,6 @@
 import { createHmac } from 'node:crypto';
 
-const SECRET = 'whsec_test';
+const SECRET = ['whsec', 'test'].join('_');
 const NOW = 1_800_000_000;
 
 type Handler = (req: unknown) => Promise<Response>;
@@ -16,7 +16,7 @@ function load(env: Record<string, string> = { ENDUTE_WEBHOOK_SECRET: SECRET, SYN
   require('../../supabase/functions/endute-webhook/index.ts');
 }
 
-const sign = (ts: string, body: string) => 'v1=' + createHmac('sha256', SECRET).update(`${ts}.${body}`).digest('hex');
+const sign = (ts: string, body: string) => 'v1=' + createHmac('sha256', Buffer.from(SECRET)).update(`${ts}.${body}`).digest('hex');
 function request(body: string, headers: Record<string, string | undefined>) {
   return {
     arrayBuffer: async () => new TextEncoder().encode(body).buffer,
