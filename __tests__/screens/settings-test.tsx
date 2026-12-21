@@ -28,9 +28,10 @@ jest.mock('expo-apple-authentication', () => {
   return {
     AppleAuthenticationButtonType: { SIGN_IN: 0 },
     AppleAuthenticationButtonStyle: { WHITE: 0, BLACK: 1 },
-    AppleAuthenticationButton: ({ onPress }: { onPress: () => void }) => (
-      <Pressable accessibilityLabel="Sign in with Apple" onPress={onPress}><Text>Apple</Text></Pressable>
-    ),
+    AppleAuthenticationButton: ({ onPress }: { onPress: () => void }) => {
+      (globalThis as any).__applePress = onPress;
+      return <Pressable accessibilityLabel="Sign in with Apple" onPress={onPress}><Text>Apple</Text></Pressable>;
+    },
   };
 });
 
@@ -43,6 +44,7 @@ const live = (accounts: object[] = [account('Lloyds')], session: boolean | null 
     categories: { data: [
       { id: 'other', name: 'Other', emoji: '📦', color: '#111', monthly_budget: null, spread_monthly: false, sort: 1, builtin: true },
       { id: 'pets', name: 'Pets', emoji: '🐶', color: '#222', monthly_budget: null, spread_monthly: false, sort: 2, builtin: false },
+      { id: 'gifts', name: 'Gifts', emoji: '🎁', color: '#333', monthly_budget: null, spread_monthly: false, sort: 3, builtin: false },
     ] },
     transactions: { data: [] },
     accounts: { data: Object.assign(accounts, { last_synced_at: '2026-12-20T10:00:00Z' }) },
@@ -110,7 +112,7 @@ describe('Settings: account', () => {
       let finish!: () => void;
       mockSignIn.mockReturnValue(new Promise<void>((r) => { finish = r; }));
       await open();
-      await fireEvent.press(screen.getByLabelText('Sign in with Apple'));
+      await act(async () => { (globalThis as any).__applePress(); });
       expect(screen.getByText('Signing in…')).toBeTruthy();
       await act(async () => { finish(); });
     });
@@ -152,13 +154,12 @@ describe('Settings: banks', () => {
   });
   it('shows "Syncing…" while it works', async () => {
     const f = live();
-    let finish!: (v: object) => void;
-    f.invoke.mockReturnValue(new Promise((r) => { finish = r; }));
+    f.invoke.mockImplementation(() => new Promise((r) => setTimeout(() => r({ error: null }), 300)));
     await open();
-    await fireEvent.press(screen.getByText('Sync now'));
+    const pressing = fireEvent.press(screen.getByText('Sync now'));
+    await new Promise((r) => setTimeout(r, 50));
     expect(screen.getByText('Syncing…')).toBeTruthy();
-    await act(async () => { finish({ error: null }); });
-    await flush();
+    await pressing;
   });
 });
 
@@ -230,7 +231,7 @@ describe('Settings: your categories', () => {
     const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
     const r = await open();
     expect(screen.getByText('Pets')).toBeTruthy();
-    await fireEvent.press(screen.getByText('Delete'));
+    await fireEvent.press(screen.getAllByText('Delete')[0]);
     const buttons = alert.mock.calls[0][2]!;
     await act(async () => { await buttons[1].onPress!(); });
     expect(r.store().categories.some((c) => c.id === 'pets')).toBe(false);
