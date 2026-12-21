@@ -11,6 +11,8 @@ module.exports = {
     '^@/(.*)$': '<rootDir>/src/$1',
     '^@shared/(.*)$': '<rootDir>/supabase/functions/_shared/$1',
   },
+  // Kept inside node_modules so it is ignored without touching .gitignore (which is part of the native build fingerprint).
+  coverageDirectory: '<rootDir>/node_modules/.cache/coverage',
   collectCoverageFrom: [
     'src/**/*.{ts,tsx}',
     'supabase/functions/**/*.ts',
