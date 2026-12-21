@@ -1,0 +1,63 @@
+import { Stack, useLocalSearchParams } from 'expo-router';
+import { useMemo } from 'react';
+import { ScrollView, StyleSheet, View } from 'react-native';
+
+import { periodFlow } from '@shared/budget';
+import { monthEnd, monthStart, todayLondon } from '@shared/week';
+
+import { TxnRow, useTxnLookups } from '@/components/txn-row';
+import { Card, Divider, Num, Txt } from '@/components/ui';
+import { Fonts, Space } from '@/constants/theme';
+import { useColours } from '@/hooks/use-theme';
+import { money, monthLabel } from '@/lib/money';
+import { useStore } from '@/lib/store';
+
+/** Every payment in, or every payment out, for one month: the list behind the two boxes on the month card. */
+export default function MoneyFlow() {
+  const c = useColours();
+  const params = useLocalSearchParams<{ kind: string; month?: string }>();
+  const kind = params.kind === 'in' ? 'in' : 'out';
+  const start = monthStart(params.month ?? todayLondon());
+  const { transactions } = useStore();
+  const lookups = useTxnLookups();
+
+  const rows = useMemo(() => periodFlow(transactions, start, monthEnd(start), kind), [transactions, start, kind]);
+  const total = rows.reduce((a, t) => a + Math.abs(t.amount), 0);
+
+  return (
+    <ScrollView style={{ backgroundColor: c.ground }} contentContainerStyle={{ padding: Space.lg, paddingBottom: 80 }}>
+      <Stack.Screen options={{ title: '' }} />
+      <View style={styles.header}>
+        <Txt size={13} weight="medium" tone="muted">{monthLabel(start)}</Txt>
+        <Txt size={28} weight="bold" style={styles.title}>{kind === 'in' ? 'Money in' : 'Money out'}</Txt>
+      </View>
+
+      <Card style={styles.total}>
+        <Num size={34} style={{ letterSpacing: -1, color: kind === 'in' ? c.accent : c.text }}>
+          {kind === 'in' ? '+' : ''}{money(total)}
+        </Num>
+        <Txt size={13} tone="muted">
+          {rows.length === 1 ? '1 payment' : `${rows.length} payments`}
+          {kind === 'out' ? ' · transfers between your own accounts are left out' : ''}
+        </Txt>
+      </Card>
+
+      <Card style={{ marginTop: Space.md }}>
+        {rows.length === 0 && <Txt tone="muted" style={{ padding: Space.lg }}>Nothing {kind === 'in' ? 'came in' : 'went out'} this month.</Txt>}
+        {rows.map((t, i) => (
+          <View key={t.id}>
+            {i > 0 && <Divider />}
+            <TxnRow t={t} cat={lookups.category(t.category_id)} bank={lookups.bank(t.account_id)} />
+          </View>
+        ))}
+      </Card>
+      <Txt size={12} tone="faint" style={{ marginTop: Space.md, paddingHorizontal: 4 }}>Tap a payment to see it or move it to another category.</Txt>
+    </ScrollView>
+  );
+}
+
+const styles = StyleSheet.create({
+  header: { gap: 2, marginBottom: Space.lg },
+  title: { fontFamily: Fonts.numBold, letterSpacing: -0.5 },
+  total: { padding: Space.lg, gap: 4 },
+});

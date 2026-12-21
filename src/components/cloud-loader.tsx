@@ -31,8 +31,22 @@ export function CloudLoader({ ready, onDone }: { ready: boolean; onDone: () => v
   const [minElapsed, setMinElapsed] = useState(false);
   const progress = useSharedValue(0);
 
+  const [markShown, setMarkShown] = useState(false);
+
+  // Keep the native splash up until the mark is decoded and drawn here, so
+  // there's no blank or popping frame in the hand-over. (Fallback: don't wait
+  // more than a moment if the image is slow.)
   useEffect(() => {
-    SplashScreen.hideAsync().catch(() => {});
+    if (!markShown) return;
+    const raf = requestAnimationFrame(() => requestAnimationFrame(() => SplashScreen.hideAsync().catch(() => {})));
+    return () => cancelAnimationFrame(raf);
+  }, [markShown]);
+  useEffect(() => {
+    const t = setTimeout(() => SplashScreen.hideAsync().catch(() => {}), 900);
+    return () => clearTimeout(t);
+  }, []);
+
+  useEffect(() => {
     const t = setTimeout(() => setMinElapsed(true), reduce ? 600 : MIN_SHOW_MS);
     progress.set(withTiming(0.75, { duration: MIN_SHOW_MS, easing: Easing.out(Easing.cubic) }));
     return () => clearTimeout(t);
@@ -51,9 +65,9 @@ export function CloudLoader({ ready, onDone }: { ready: boolean; onDone: () => v
   // The mark drifts gently up and down, like it's floating on the clouds.
   const float = useSharedValue(0);
   useEffect(() => {
-    if (reduce) return;
+    if (reduce || !markShown) return;
     float.set(withRepeat(withTiming(1, { duration: 1800, easing: Easing.inOut(Easing.sin) }), -1, true));
-  }, [float, reduce]);
+  }, [float, reduce, markShown]);
   const markStyle = useAnimatedStyle(() => ({ transform: [{ translateY: -float.value * 8 }] }));
 
   return (
@@ -77,6 +91,7 @@ export function CloudLoader({ ready, onDone }: { ready: boolean; onDone: () => v
           <Animated.Image
             source={require('@/assets/images/logo-mark.png')}
             style={[styles.mark, markStyle]}
+            onLoad={() => setMarkShown(true)}
             accessibilityIgnoresInvertColors
           />
         </View>
