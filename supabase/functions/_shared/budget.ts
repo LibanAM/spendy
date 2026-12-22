@@ -56,7 +56,8 @@ export interface PeriodSummary {
   categories: CategoryPeriod[];
 }
 
-export const NON_SPENDING = new Set(['income', 'transfer']);
+// Not spending: money in, moves between your own accounts, and money set aside.
+export const NON_SPENDING = new Set(['income', 'transfer', 'savings', 'investments']);
 
 /** A calendar month: budgets in full, every payment counted when it lands. */
 export function summariseMonth(

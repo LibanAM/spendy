@@ -27,10 +27,13 @@ export const OLD_BUILTIN_LOOK: Record<string, { color: string; emoji: string }> 
   other: { color: '#64748B', emoji: '📦' },
 };
 
-/** Not budget categories: shown outside spending. */
+/** Not budget categories: shown outside spending. Their ids are reserved, so a custom category can't take them. */
 export const SYSTEM_CATEGORIES: Record<string, { name: string; emoji: string; color: string }> = {
   income: { name: 'Money in', emoji: '💷', color: '#0F6E64' },
   transfer: { name: 'Transfer', emoji: '↔️', color: '#94A3B8' },
+  // Set aside, not spent: no budget, left out of "Spent".
+  savings: { name: 'Savings', emoji: '🐷', color: '#9CE8E8' },
+  investments: { name: 'Investments', emoji: '📈', color: '#DCB1F1' },
 };
 
 /**

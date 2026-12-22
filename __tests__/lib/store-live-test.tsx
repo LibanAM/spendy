@@ -50,7 +50,7 @@ describe('store in live mode', () => {
   });
 
   it('copes with empty tables and no saved settings', async () => {
-    mockFake.tables = { categories: {}, transactions: {}, accounts: {}, rules: {}, settings: {} };
+    mockFake.tables = { categories: {}, transactions: {}, accounts: {}, rules: {}, settings: {}, recurring_payments: {} };
     const { store } = await renderStore();
     await flush();
     expect(store().categories).toEqual([]);
@@ -95,6 +95,31 @@ describe('store in live mode', () => {
     expect(calls('categories', 'insert')[0][2]).toMatchObject({ id: 'pets', user_id: 'user-1' });
     await act(async () => { await store().updateSettings({ warn_at: 0.9 }); });
     expect(calls('settings', 'upsert')[0][2]).toMatchObject({ user_id: 'user-1', warn_at: 0.9 });
+  });
+
+  it('loads, saves and removes what you say about repeating payments', async () => {
+    mockFake.tables.recurring_payments = {
+      data: [{ key: 'netflix', name: null, category_id: null, cadence: 'monthly', amount: '12.50', next_date: null, enabled: false, amount_mode: 'fixed', manual: false },
+        { key: 'manual:1', name: 'ISA', category_id: 'investments', cadence: 'monthly', amount: null, next_date: '2026-12-29', enabled: true, amount_mode: 'fixed', manual: true }],
+    };
+    const { store } = await renderStore();
+    await flush();
+    expect(store().recurring.map((r) => r.amount)).toEqual([12.5, null]);
+    const setting = { ...store().recurring[0], enabled: true };
+    await act(async () => { await store().saveRecurring(setting); });
+    expect(calls('recurring_payments', 'upsert')[0][2]).toMatchObject({ user_id: 'user-1', key: 'netflix', enabled: true });
+    expect(calls('recurring_payments', 'upsert')[0][3]).toEqual({ onConflict: 'user_id,key' });
+    await act(async () => { await store().removeRecurring('manual:1'); });
+    expect(calls('recurring_payments', 'delete')).toHaveLength(1);
+    expect(calls('recurring_payments', 'eq')[0].slice(2)).toEqual(['key', 'manual:1']);
+    expect(store().recurring.map((r) => r.key)).toEqual(['netflix']);
+  });
+
+  it('shows the first load error from the repeating payments table', async () => {
+    mockFake.tables.recurring_payments = { error: { message: 'no table' } };
+    const { store } = await renderStore();
+    await flush();
+    expect(store().error).toBe('no table');
   });
 
   it('throws when a write fails', async () => {

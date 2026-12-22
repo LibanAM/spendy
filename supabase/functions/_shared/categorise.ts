@@ -54,6 +54,13 @@ const MERCHANT_KEYWORDS: Record<CategoryId, string[]> = {
     'nintendo', 'patreon', 'chatgpt', 'openai', 'claude', 'adobe', 'microsoft', 'dropbox',
     'duolingo', 'gym', 'puregym', 'the gym group', 'better leisure',
   ],
+  // Savings and investments are set aside, not spent. Keywords are for the common UK apps and platforms.
+  investments: [
+    'vanguard', 'trading 212', 'trading212', 'freetrade', 'moneybox', 'nutmeg', 'hargreaves lansdown',
+    'interactive investor', 'ii.co.uk', 'aj bell', 'coinbase', 'etoro', 'scottish widows',
+    'stocks & shares', 'stocks and shares', 'pension', 'lifetime isa',
+  ],
+  savings: ['savings', 'savings pot', 'cash isa', 'premium bonds', 'ns&i', 'plum savings'],
   entertainment: [
     'cinema', 'odeon', 'vue', 'cineworld', 'picturehouse', 'ticketmaster', 'see tickets',
     'eventbrite', 'dice.fm', 'steam', 'bowling', 'theatre', 'museum', 'axs',
@@ -78,6 +85,11 @@ const ENRICHMENT_MAP: Record<string, CategoryId> = {
   supermarkets: 'groceries',
   'subscriptions > fitness & sports': 'subscriptions',
   'health & fitness > gym': 'subscriptions',
+  'savings & investments': 'investments',
+  investments: 'investments',
+  investment: 'investments',
+  pensions: 'investments',
+  savings: 'savings',
   pharmacy: 'health',
   'council tax': 'bills',
   // Top-level groups

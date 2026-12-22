@@ -64,6 +64,9 @@ const MONTHLY: Seed[] = [
   [22, 'acc_amex', 'PureGym', -24.99, 'subscriptions', 'puregym.com'],
   [25, 'acc_lloyds', 'Salary', 2350, 'income'],
   [27, 'acc_amex', 'iCloud+', -2.99, 'subscriptions', 'apple.com'],
+  [26, 'acc_lloyds', 'Monzo Holiday Pot', -150, 'savings'],
+  [27, 'acc_lloyds', 'Vanguard ISA', -200, 'investments', 'vanguard.co.uk'],
+  [28, 'acc_lloyds', 'Admiral Insurance', -86, 'bills', 'admiral.com'],
 ];
 
 export function buildSampleTransactions(today = todayLondon()): Transaction[] {

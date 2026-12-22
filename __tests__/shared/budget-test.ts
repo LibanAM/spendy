@@ -54,6 +54,15 @@ describe('summariseMonth', () => {
   });
 });
 
+describe('savings and investments', () => {
+  const set = [t('s1', '2026-12-10', -150, 'savings'), t('s2', '2026-12-11', -200, 'investments'), t('s3', '2026-12-12', -20, 'groceries')];
+  it('are set aside: never spending, never in money out', () => {
+    const m = summariseMonth('2026-12-01', set, cats, 0.8);
+    expect(m.money_out).toBe(20);
+    expect(periodFlow(set, '2026-12-01', '2026-12-31', 'out').map((x) => x.id)).toEqual(['s3']);
+  });
+});
+
 describe('summariseWeek', () => {
   const w = summariseWeek('2026-12-14', '2026-12-20', txns, cats, 0.8);
   it('shares the budget by days and keeps bills out of weekly budgets', () => {

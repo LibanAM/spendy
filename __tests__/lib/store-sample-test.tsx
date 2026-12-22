@@ -134,6 +134,28 @@ describe('store in sample mode', () => {
     expect(store().settings).toEqual({ warn_at: 0.5, notify_warning: true, notify_over: true });
   });
 
+  it('saves what you say about repeating payments on the phone, replacing an earlier answer', async () => {
+    const setting = { key: 'netflix', name: null, category_id: null, cadence: 'monthly' as const, amount: null, next_date: null, enabled: false, amount_mode: 'average' as const, manual: false };
+    const { store } = await renderStore();
+    await flush();
+    expect(store().recurring).toEqual([]);
+    await act(async () => { await store().saveRecurring(setting); });
+    await act(async () => { await store().saveRecurring({ ...setting, enabled: true }); });
+    await act(async () => { await store().saveRecurring({ ...setting, key: 'manual:1', manual: true }); });
+    expect(store().recurring.map((r) => [r.key, r.enabled])).toEqual([['netflix', true], ['manual:1', false]]);
+    expect(JSON.parse((await AsyncStorage.getItem(LOCAL_KEY))!).recurring).toHaveLength(2);
+    await act(async () => { await store().removeRecurring('manual:1'); });
+    expect(store().recurring.map((r) => r.key)).toEqual(['netflix']);
+    expect(JSON.parse((await AsyncStorage.getItem(LOCAL_KEY))!).recurring).toHaveLength(1);
+  });
+
+  it('shows sample repeating payments, including savings and investments set aside', async () => {
+    const { store } = await renderStore();
+    await flush();
+    const ids = new Set(store().transactions.map((t) => t.category_id));
+    expect(ids.has('savings') && ids.has('investments')).toBe(true);
+  });
+
   it('"syncs" by waiting a moment and reloading', async () => {
     jest.useFakeTimers();
     try {

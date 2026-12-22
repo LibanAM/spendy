@@ -84,7 +84,7 @@ export async function sync(db: SupabaseClient, userId: string) {
     db.from('rules').select('match, category_id').eq('user_id', userId),
     db.from('categories').select('id, name, spread_monthly, monthly_budget').eq('user_id', userId),
   ]);
-  const known = new Set<string>([...(cats ?? []).map((c) => c.id), 'income', 'transfer']);
+  const known = new Set<string>([...(cats ?? []).map((c) => c.id), 'income', 'transfer', 'savings', 'investments']);
 
   // 2–3. Transactions per account.
   let newTransactions = 0;

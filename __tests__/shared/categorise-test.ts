@@ -31,6 +31,22 @@ describe('haystack and ruleKeyFor', () => {
   });
 });
 
+describe('savings and investments', () => {
+  it('maps Endute savings and investment categories', () => {
+    expect(fromEnrichment('Savings & Investments')).toBe('investments');
+    expect(fromEnrichment('Finance > Investments')).toBe('investments');
+    expect(fromEnrichment('Savings')).toBe('savings');
+    expect(fromEnrichment('Pensions')).toBe('investments');
+  });
+  it('recognises common UK platforms and keeps them out of Other', () => {
+    const k = new Set(['other', 'savings', 'investments']);
+    expect(categorise(tx({ merchant_name: 'VANGUARD ISA' }), [], k)).toBe('investments');
+    expect(categorise(tx({ description: 'Trading 212 deposit' }), [], k)).toBe('investments');
+    expect(categorise(tx({ description: 'Monzo savings pot' }), [], k)).toBe('savings');
+    expect(categorise(tx({ description: 'Potato shop' }), [], k)).toBe('other');
+  });
+});
+
 describe('categorise', () => {
   it('prefers the user rules, longest first, only for categories that still exist', () => {
     const rules = [
