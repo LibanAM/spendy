@@ -9,8 +9,10 @@ import { Platform, Pressable, StyleSheet, Text, useColorScheme } from 'react-nat
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { CloudLoader } from '@/components/cloud-loader';
+import { LockScreen } from '@/components/lock-screen';
 import { NotificationRouter } from '@/components/notification-router';
 import { Fonts, Palette, Radius } from '@/constants/theme';
+import { LockProvider } from '@/lib/app-lock';
 import { useOtaUpdates } from '@/lib/app-updates';
 import { enablePush, pushPermission } from '@/lib/notifications';
 import { StoreProvider, useStore } from '@/lib/store';
@@ -33,7 +35,9 @@ export default function RootLayout() {
   });
   return (
     <StoreProvider>
-      <App fontsLoaded={fontsLoaded} />
+      <LockProvider>
+        <App fontsLoaded={fontsLoaded} />
+      </LockProvider>
     </StoreProvider>
   );
 }
@@ -122,6 +126,7 @@ function App({ fontsLoaded }: { fontsLoaded: boolean }) {
         </Pressable>
       )}
       {showLoader && <CloudLoader ready={ready} onDone={done} />}
+      <LockScreen />
     </ThemeProvider>
   );
 }

@@ -16,6 +16,13 @@ jest.mock('expo-symbols', () => {
   return { SymbolView: (props: object) => <View testID="symbol" {...props} /> };
 });
 
+// Face ID: succeeds by default; tests change what authenticateAsync returns.
+jest.mock('expo-local-authentication', () => ({
+  authenticateAsync: jest.fn(() => Promise.resolve({ success: true })),
+  getEnrolledLevelAsync: jest.fn(() => Promise.resolve(2)),
+  SecurityLevel: { NONE: 0, SECRET: 1, BIOMETRIC_WEAK: 2, BIOMETRIC_STRONG: 3 },
+}));
+
 // Navigation: record where the app tries to go; tests set globalThis.__params for the open screen.
 jest.mock('expo-router', () => {
   const { View } = require('react-native');

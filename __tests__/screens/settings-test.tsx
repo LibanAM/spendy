@@ -1,8 +1,11 @@
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { act, fireEvent, screen } from '@testing-library/react-native';
+import * as LocalAuthentication from 'expo-local-authentication';
 import { router } from 'expo-router';
 import { Alert } from 'react-native';
 
 import Settings from '@/app/settings';
+import { LockProvider } from '@/lib/app-lock';
 
 import { fakeSupabase, flush, renderStore, type FakeSupabase } from '../helpers';
 
@@ -65,7 +68,7 @@ beforeEach(() => {
 });
 
 const open = async () => {
-  const r = await renderStore(<Settings />);
+  const r = await renderStore(<LockProvider><Settings /></LockProvider>);
   await flush();
   return r;
 };
@@ -122,6 +125,64 @@ describe('Settings: account', () => {
       await open();
       expect(screen.getByLabelText('Sign in with Apple')).toBeTruthy();
     });
+  });
+});
+
+describe('Settings: privacy', () => {
+  const auth = LocalAuthentication.authenticateAsync as jest.Mock;
+  const level = LocalAuthentication.getEnrolledLevelAsync as jest.Mock;
+  beforeEach(async () => {
+    await AsyncStorage.clear();
+    auth.mockResolvedValue({ success: true });
+    level.mockResolvedValue(2);
+  });
+  it('turns Face ID lock on, then lets you pick when it locks', async () => {
+    await open();
+    expect(screen.getByText('Turn this on to keep your spending private if someone picks up your phone.')).toBeTruthy();
+    expect(screen.queryByText('Lock after')).toBeNull();
+    await fireEvent(screen.getByLabelText('Face ID lock'), 'valueChange', true);
+    await flush();
+    expect(screen.getByText('Spendy also hides its numbers in the app switcher.')).toBeTruthy();
+    expect(screen.getByText('Straight away')).toBeTruthy();
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+    await fireEvent.press(screen.getByLabelText('Lock after'));
+    const buttons = alert.mock.calls[0][2]!;
+    expect(buttons.map((b) => b.text)).toEqual(['Straight away', 'After 1 minute', 'After 5 minutes', 'Cancel']);
+    await act(async () => buttons[2].onPress!());
+    expect(screen.getByText('After 5 minutes')).toBeTruthy();
+    await fireEvent(screen.getByLabelText('Face ID lock'), 'valueChange', false);
+    await flush();
+    expect(screen.queryByText('Lock after')).toBeNull();
+    alert.mockRestore();
+  });
+  it('leaves it off when Face ID is cancelled', async () => {
+    auth.mockResolvedValueOnce({ success: false });
+    await open();
+    await fireEvent(screen.getByLabelText('Face ID lock'), 'valueChange', true);
+    await flush();
+    expect(screen.queryByText('Lock after')).toBeNull();
+  });
+  it('explains when the phone has no passcode', async () => {
+    level.mockResolvedValueOnce(LocalAuthentication.SecurityLevel.NONE);
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+    await open();
+    await fireEvent(screen.getByLabelText('Face ID lock'), 'valueChange', true);
+    await flush();
+    expect(alert).toHaveBeenCalledWith('Set a passcode first', expect.stringContaining('Face ID & Passcode'));
+    alert.mockRestore();
+  });
+  it('shows an error if turning it on fails', async () => {
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+    await open();
+    level.mockRejectedValueOnce(new Error('No Face ID'));
+    await fireEvent(screen.getByLabelText('Face ID lock'), 'valueChange', true);
+    await flush();
+    expect(alert).toHaveBeenCalledWith('Couldn’t change Face ID lock', 'No Face ID');
+    level.mockRejectedValueOnce('odd');
+    await fireEvent(screen.getByLabelText('Face ID lock'), 'valueChange', true);
+    await flush();
+    expect(alert).toHaveBeenLastCalledWith('Couldn’t change Face ID lock', 'odd');
+    alert.mockRestore();
   });
 });
 

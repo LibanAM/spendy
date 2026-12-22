@@ -46,6 +46,12 @@
           }
         }
       ],
+      [
+        "expo-local-authentication",
+        {
+          "faceIDPermission": "Spendy uses Face ID to keep your spending private."
+        }
+      ],
       "expo-font"
     ],
     "experiments": {
