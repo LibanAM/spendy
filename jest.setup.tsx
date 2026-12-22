@@ -47,4 +47,4 @@ jest.spyOn(console, 'warn').mockImplementation((...args: unknown[]) => {
 jest.mock('react-native-safe-area-context', () => require('react-native-safe-area-context/jest/mock').default);
 
 // "Today" is fixed so tests don't depend on the date they run (the sample data and month screens follow it).
-jest.mock('@shared/week', () => ({ ...jest.requireActual('@shared/week'), todayLondon: jest.fn(() => '2026-12-21') }));
+jest.mock('@shared/week', () => ({ ...jest.requireActual('@shared/week'), todayLondon: jest.fn(() => '2026-12-21'), londonHour: jest.fn(() => 12) }));

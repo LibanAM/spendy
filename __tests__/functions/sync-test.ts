@@ -7,7 +7,7 @@ let handler: Handler;
 let log: unknown[][];
 let script: Record<string, Result[]>;
 const getUser = jest.fn();
-const mockEndute = { accounts: jest.fn(), balance: jest.fn(), transactions: jest.fn() };
+const mockEndute = { accounts: jest.fn(), connections: jest.fn(), balance: jest.fn(), transactions: jest.fn() };
 jest.mock('@shared/endute', () => ({ enduteClient: () => mockEndute }));
 
 const ENV = { SUPABASE_URL: 'https://x.supabase.co', SUPABASE_SERVICE_ROLE_KEY: 'svc', ENDUTE_API_KEY: 'edk', SYNC_SECRET: 'sync', OWNER_USER_ID: 'owner' };
@@ -52,6 +52,7 @@ beforeEach(() => {
   installDb();
   load();
   mockEndute.accounts.mockResolvedValue([]);
+  mockEndute.connections.mockResolvedValue([]);
   mockEndute.balance.mockResolvedValue({ account_id: 'a', balance: '5.00', fetched_at: 'now', currency: 'GBP' });
   mockEndute.transactions.mockResolvedValue([]);
 });
@@ -92,7 +93,7 @@ describe('who may run the sync', () => {
 describe('recording the run', () => {
   it('stores success details', async () => {
     const r = await run();
-    expect(r.body).toEqual({ accounts: 0, newTransactions: 0, transfersMarked: 0, alerts: 0 });
+    expect(r.body).toEqual({ accounts: 0, newTransactions: 0, transfersMarked: 0, alerts: 0, reminders: 0 });
     expect(calls('sync_runs', 'update')[0][2]).toMatchObject({ ok: true, new_transactions: 0 });
   });
   it('stores failures, for errors and for other throwables', async () => {
@@ -256,5 +257,86 @@ describe('budget alerts', () => {
     script.settings = [{ data: null }];
     script.alerts_sent = [{ data: null }];
     expect((await run()).body.alerts).toBe(0);
+  });
+});
+
+describe('bank connection status', () => {
+  beforeEach(() => { script.transactions = [{ data: null }]; });
+  it('saves the connection status and consent end date with each account', async () => {
+    mockEndute.accounts.mockResolvedValue([{ ...acct('a1'), institution: 'Revolut' }, { ...acct('a2'), institution: 'Monzo' }]);
+    mockEndute.connections.mockResolvedValue([{ id: 'c1', institution: 'Revolut', status: 'expired', expires_at: '2026-12-20T00:00:00Z', sandbox: false }]);
+    await run();
+    expect(calls('accounts', 'upsert')[0][2]).toMatchObject({ connection_status: 'expired', connection_expires_at: '2026-12-20T00:00:00Z' });
+    expect(calls('accounts', 'upsert')[1][2]).toMatchObject({ connection_status: null, connection_expires_at: null });
+  });
+
+  it('leaves the saved status alone when connections cannot be read', async () => {
+    mockEndute.accounts.mockResolvedValue([acct('a1')]);
+    mockEndute.connections.mockRejectedValue(new Error('Endute 500'));
+    expect((await run()).status).toBe(200);
+    expect(calls('accounts', 'upsert')[0][2]).not.toHaveProperty('connection_status');
+  });
+});
+
+describe('bank reconnect reminders', () => {
+  const lloyds = { ...acct('a1'), institution: 'Lloyds', consent_renewal_due: '2026-12-28T10:00:00Z' }; // 7 days from the pinned 21 Dec
+  const monzo = { ...acct('a2'), institution: 'Monzo', consent_renewal_due: '2026-12-30T10:00:00Z' };
+  const pushed = () => JSON.parse((global.fetch as jest.Mock).mock.calls[0][1].body);
+
+  beforeEach(() => {
+    mockEndute.accounts.mockResolvedValue([lloyds]);
+    script.transactions = [{ data: null }];
+    script.settings = [{ data: null }];
+    script.bank_reminders_sent = [{ data: [] }];
+    script.device_tokens = [{ data: [{ token: 'ExpoPush[a]' }] }];
+  });
+
+  it('sends one reminder and remembers it', async () => {
+    const r = await run();
+    expect(r.body.reminders).toBe(1);
+    expect(pushed()).toEqual([{ to: 'ExpoPush[a]', title: 'Reconnect Lloyds by 28 Dec', body: 'Your bank asks you to confirm access every 90 days. It takes about a minute.', sound: 'default', data: { url: '/settings' } }]);
+    expect(calls('bank_reminders_sent', 'upsert')[0][2]).toEqual([
+      { user_id: 'owner', institution: 'Lloyds', cycle: '2026-12-28', stage: 'd10', last_sent_at: expect.any(String) },
+    ]);
+  });
+
+  it('combines banks that are due together into one notification', async () => {
+    mockEndute.accounts.mockResolvedValue([lloyds, monzo]);
+    expect((await run()).body.reminders).toBe(2);
+    expect(pushed()).toHaveLength(1);
+    expect(pushed()[0]).toMatchObject({ title: '2 banks need reconnecting', body: 'Lloyds and Monzo are due soon. Tap to reconnect.' });
+  });
+
+  it('reminds about a bank that has stopped updating', async () => {
+    mockEndute.connections.mockResolvedValue([{ id: 'c', institution: 'Lloyds', status: 'suspended', expires_at: null, sandbox: false }]);
+    await run();
+    expect(pushed()[0].title).toBe('Lloyds has stopped updating');
+  });
+
+  it('does not repeat a reminder it has already sent', async () => {
+    script.bank_reminders_sent = [{ data: [{ institution: 'Lloyds', cycle: '2026-12-28', stage: 'd10', last_sent_at: '2026-12-21T12:00:00Z' }] }];
+    expect((await run()).body.reminders).toBe(0);
+    expect(global.fetch).not.toHaveBeenCalled();
+    script.bank_reminders_sent = [{ data: null }];
+    expect((await run()).body.reminders).toBe(1);
+  });
+
+  it('is quiet when nothing is due, the switch is off, or it is the middle of the night', async () => {
+    mockEndute.accounts.mockResolvedValue([{ ...lloyds, consent_renewal_due: '2027-03-01T00:00:00Z' }]);
+    expect((await run()).body.reminders).toBe(0);
+    mockEndute.accounts.mockResolvedValue([lloyds]);
+    script.settings = [{ data: { notify_reconnect: false } }];
+    expect((await run()).body.reminders).toBe(0);
+    script.settings = [{ data: { notify_reconnect: true } }];
+    jest.requireMock('@shared/week').londonHour.mockReturnValueOnce(3); // 3am: the module copy this sync loaded
+    expect((await run()).body.reminders).toBe(0);
+    expect(global.fetch).not.toHaveBeenCalled();
+    expect(calls('bank_reminders_sent', 'upsert')).toHaveLength(0);
+  });
+
+  it('holds the reminder until a phone is registered', async () => {
+    script.device_tokens = [{ data: [] }];
+    expect((await run()).body.reminders).toBe(0);
+    expect(calls('bank_reminders_sent', 'upsert')).toHaveLength(0);
   });
 });

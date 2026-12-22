@@ -53,6 +53,12 @@ export function todayLondon(now: Date = new Date()): ISODate {
   return `${get('year')}-${get('month')}-${get('day')}`;
 }
 
+/** The hour of the day (0 to 23) in London. */
+export function londonHour(now: Date = new Date()): number {
+  const hour = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/London', hour: '2-digit', hourCycle: 'h23' }).format(now);
+  return Number(hour);
+}
+
 export function daysBetween(a: ISODate, b: ISODate): number {
   return Math.round((toUTC(b).getTime() - toUTC(a).getTime()) / 86_400_000);
 }

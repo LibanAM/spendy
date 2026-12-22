@@ -39,6 +39,15 @@ export interface EnduteTransaction {
   pending: boolean;
 }
 
+export interface EnduteConnection {
+  id: string;
+  institution: string;
+  /** linked, awaiting_auth, rejected, suspended, expired, error or initiated. */
+  status: string;
+  expires_at: string | null;
+  sandbox: boolean;
+}
+
 export interface EnduteBalance {
   account_id: string;
   balance: string | null;
@@ -77,6 +86,11 @@ export function enduteClient(apiKey: string) {
   return {
     accounts: async () => {
       const body = await get<EnduteAccount[] | { results: EnduteAccount[] }>('/accounts');
+      return Array.isArray(body) ? body : body.results;
+    },
+    /** Bank connections and their status; expired or suspended means syncing has stopped. */
+    connections: async () => {
+      const body = await get<EnduteConnection[] | { results: EnduteConnection[] }>('/connections');
       return Array.isArray(body) ? body : body.results;
     },
     balance: (accountId: string) => get<EnduteBalance>(`/accounts/${accountId}/balances`),
