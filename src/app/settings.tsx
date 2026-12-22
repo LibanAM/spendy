@@ -10,6 +10,7 @@ import { daysBetween, todayLondon } from '@shared/week';
 import { Button, Card, Divider, EmojiBadge, Num, SectionTitle, Txt } from '@/components/ui';
 import { Radius, Space } from '@/constants/theme';
 import { useColours, useIsDark } from '@/hooks/use-theme';
+import { LOCK_AFTER_OPTIONS, useLock } from '@/lib/app-lock';
 import { signInWithApple, signOut } from '@/lib/auth';
 import { money } from '@/lib/money';
 import { enablePush, pushPermission, type PushState } from '@/lib/notifications';
@@ -24,6 +25,7 @@ export default function Settings() {
   const { source, userId, accounts, lastSync, syncing, syncNow, settings, updateSettings, categories, deleteCategory, error } = useStore();
   const [push, setPush] = useState<PushState>('undetermined');
   const [busy, setBusy] = useState(false);
+  const lock = useLock();
 
   useEffect(() => {
     pushPermission().then(setPush).catch(() => {});
@@ -39,6 +41,23 @@ export default function Settings() {
       Alert.alert('Couldn’t turn on alerts', e instanceof Error ? e.message : String(e));
     }
   };
+
+  const turnOnLock = async (on: boolean) => {
+    try {
+      const result = await lock.setEnabled(on);
+      if (result === 'unavailable') {
+        Alert.alert('Set a passcode first', 'Face ID lock needs a passcode on this iPhone. Add one in iPhone Settings → Face ID & Passcode.');
+      }
+    } catch (e) {
+      Alert.alert('Couldn’t change Face ID lock', e instanceof Error ? e.message : String(e));
+    }
+  };
+
+  const chooseLockAfter = () =>
+    Alert.alert('Lock after', 'How long Spendy can be out of sight before it asks for Face ID.', [
+      ...LOCK_AFTER_OPTIONS.map((o) => ({ text: o.label, onPress: () => void lock.setAfter(o.seconds) })),
+      { text: 'Cancel', style: 'cancel' as const },
+    ]);
 
   return (
     <ScrollView style={{ backgroundColor: c.ground }} contentContainerStyle={{ padding: Space.lg, paddingBottom: 80 }}>
@@ -150,6 +169,30 @@ export default function Settings() {
         </View>
       </Card>
       <Txt tone="faint" size={12} style={styles.note}>Alerts are about monthly budgets. Each one is sent once per category per month.</Txt>
+
+      <SectionTitle>Privacy</SectionTitle>
+      <Card>
+        <View style={styles.setting}>
+          <View style={{ flex: 1 }}>
+            <Txt weight="medium">Face ID lock</Txt>
+            <Txt size={12} tone="muted">Ask for Face ID when you open Spendy. Your passcode works too.</Txt>
+          </View>
+          <Switch accessibilityLabel="Face ID lock" value={lock.enabled} onValueChange={turnOnLock} trackColor={{ true: c.accent }} />
+        </View>
+        {lock.enabled && (
+          <>
+            <Divider />
+            <Pressable accessibilityRole="button" accessibilityLabel="Lock after" onPress={chooseLockAfter} style={styles.setting}>
+              <Txt weight="medium" style={{ flex: 1 }}>Lock after</Txt>
+              <Txt tone="muted">{LOCK_AFTER_OPTIONS.find((o) => o.seconds === lock.after)!.label}</Txt>
+              <SymbolView name="chevron.right" tintColor={c.textFaint} size={14} weight="semibold" />
+            </Pressable>
+          </>
+        )}
+      </Card>
+      <Txt tone="faint" size={12} style={styles.note}>
+        {lock.enabled ? 'Spendy also hides its numbers in the app switcher.' : 'Turn this on to keep your spending private if someone picks up your phone.'}
+      </Txt>
 
       <SectionTitle>Your data</SectionTitle>
       <Card>
