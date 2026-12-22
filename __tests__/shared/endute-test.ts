@@ -33,6 +33,14 @@ describe('enduteClient', () => {
     expect((calls[0].init.headers as Record<string, string>).Authorization).toBe('Bearer edk_x');
   });
 
+  it('lists bank connections from an array or a results object', async () => {
+    const calls = mockFetch([{ body: [{ id: 'c', status: 'expired' }] }, { body: { results: [{ id: 'd', status: 'linked' }] } }]);
+    const c = enduteClient('edk_x');
+    expect(await c.connections()).toEqual([{ id: 'c', status: 'expired' }]);
+    expect(await c.connections()).toEqual([{ id: 'd', status: 'linked' }]);
+    expect(calls[0].url).toBe('https://api.endute.com/v1/connections');
+  });
+
   it('reads a balance', async () => {
     const calls = mockFetch([{ body: { account_id: 'a', balance: '1.00' } }]);
     expect(await enduteClient('k').balance('a')).toEqual({ account_id: 'a', balance: '1.00' });

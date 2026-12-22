@@ -3,7 +3,7 @@ import {
 } from '@shared/week';
 
 // The test setup pins todayLondon for the app; here we want the real one.
-const { todayLondon } = jest.requireActual('@shared/week');
+const { todayLondon, londonHour } = jest.requireActual('@shared/week');
 
 describe('week helpers', () => {
   it('adds days and months', () => {
@@ -25,6 +25,12 @@ describe('week helpers', () => {
     expect(todayLondon(new Date('2026-07-01T23:30:00Z'))).toBe('2026-07-02'); // BST
     expect(todayLondon(new Date('2026-12-01T23:30:00Z'))).toBe('2026-12-01'); // GMT
     expect(todayLondon()).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+  });
+  it('gives the hour in London, in summer and winter', () => {
+    expect(londonHour(new Date('2026-07-01T08:30:00Z'))).toBe(9); // BST
+    expect(londonHour(new Date('2026-12-01T08:30:00Z'))).toBe(8); // GMT
+    expect(londonHour(new Date('2026-12-01T00:10:00Z'))).toBe(0);
+    expect(londonHour()).toBeGreaterThanOrEqual(0);
   });
   it('counts days and months', () => {
     expect(daysBetween('2026-12-01', '2026-12-31')).toBe(30);
