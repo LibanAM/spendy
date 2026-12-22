@@ -98,6 +98,10 @@ function App({ fontsLoaded }: { fontsLoaded: boolean }) {
           name="edit-category/[id]"
           options={{ title: 'Edit category', presentation: 'formSheet', sheetAllowedDetents: [0.85, 1], sheetGrabberVisible: true, headerShown: false }}
         />
+        <Stack.Screen
+          name="export"
+          options={{ title: 'Export', presentation: 'formSheet', sheetAllowedDetents: [0.92, 1], sheetGrabberVisible: true, headerShown: false }}
+        />
         <Stack.Screen name="week/[from]" options={{ title: '' }} />
         <Stack.Screen name="money/[kind]" options={{ title: '', headerBackTitle: 'Back', headerBackButtonDisplayMode: 'default' }} />
       </Stack>}
