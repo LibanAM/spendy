@@ -1,4 +1,6 @@
 import * as AppleAuthentication from 'expo-apple-authentication';
+import { router } from 'expo-router';
+import { SymbolView } from 'expo-symbols';
 import * as WebBrowser from 'expo-web-browser';
 import { useEffect, useState } from 'react';
 import { Alert, Pressable, ScrollView, StyleSheet, Switch, View } from 'react-native';
@@ -148,6 +150,18 @@ export default function Settings() {
         </View>
       </Card>
       <Txt tone="faint" size={12} style={styles.note}>Alerts are about monthly budgets. Each one is sent once per category per month.</Txt>
+
+      <SectionTitle>Your data</SectionTitle>
+      <Card>
+        <Pressable accessibilityRole="button" accessibilityLabel="Export to spreadsheet" onPress={() => router.push('/export')} style={styles.setting}>
+          <EmojiBadge emoji="📤" colour={c.accent} size={34} />
+          <View style={{ flex: 1 }}>
+            <Txt weight="medium">Export to spreadsheet</Txt>
+            <Txt size={12} tone="muted">CSV for Numbers, Excel or Google Sheets</Txt>
+          </View>
+          <SymbolView name="chevron.right" tintColor={c.textFaint} size={14} weight="semibold" />
+        </Pressable>
+      </Card>
 
       {custom.length > 0 && (
         <>

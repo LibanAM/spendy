@@ -1,4 +1,5 @@
 import { act, fireEvent, screen } from '@testing-library/react-native';
+import { router } from 'expo-router';
 import { Alert } from 'react-native';
 
 import Settings from '@/app/settings';
@@ -121,6 +122,14 @@ describe('Settings: account', () => {
       await open();
       expect(screen.getByLabelText('Sign in with Apple')).toBeTruthy();
     });
+  });
+});
+
+describe('Settings: your data', () => {
+  it('opens the export sheet', async () => {
+    await open();
+    await fireEvent.press(screen.getByLabelText('Export to spreadsheet'));
+    expect(router.push).toHaveBeenCalledWith('/export');
   });
 });
 
