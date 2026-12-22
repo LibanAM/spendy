@@ -1,6 +1,6 @@
 import { Stack, useLocalSearchParams } from 'expo-router';
-import { useMemo } from 'react';
-import { ScrollView, StyleSheet, View } from 'react-native';
+import { useMemo, useState } from 'react';
+import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 
 import { periodFlow } from '@shared/budget';
 import { monthEnd, monthStart, todayLondon } from '@shared/week';
@@ -21,7 +21,13 @@ export default function MoneyFlow() {
   const { transactions } = useStore();
   const lookups = useTxnLookups();
 
-  const rows = useMemo(() => periodFlow(transactions, start, monthEnd(start), kind), [transactions, start, kind]);
+  const [order, setOrder] = useState<'newest' | 'largest'>('newest');
+
+  const flow = useMemo(() => periodFlow(transactions, start, monthEnd(start), kind), [transactions, start, kind]);
+  const rows = useMemo(
+    () => (order === 'largest' ? [...flow].sort((a, b) => Math.abs(b.amount) - Math.abs(a.amount) || b.booking_date.localeCompare(a.booking_date)) : flow),
+    [flow, order],
+  );
   const total = rows.reduce((a, t) => a + Math.abs(t.amount), 0);
 
   return (
@@ -42,6 +48,22 @@ export default function MoneyFlow() {
         </Txt>
       </Card>
 
+      <View accessibilityRole="tablist" style={[styles.switch, { backgroundColor: c.surface, borderColor: c.border }]}>
+        {(['newest', 'largest'] as const).map((o) => {
+          const on = order === o;
+          return (
+            <Pressable
+              key={o}
+              accessibilityRole="tab"
+              accessibilityState={{ selected: on }}
+              style={[styles.option, on && { backgroundColor: c.surfaceMuted }]}
+              onPress={() => setOrder(o)}>
+              <Txt size={14} weight={on ? 'semibold' : 'medium'} tone={on ? 'default' : 'muted'}>{o === 'newest' ? 'Newest' : 'Largest'}</Txt>
+            </Pressable>
+          );
+        })}
+      </View>
+
       <Card style={{ marginTop: Space.md }}>
         {rows.length === 0 && <Txt tone="muted" style={{ padding: Space.lg }}>Nothing {kind === 'in' ? 'came in' : 'went out'} this month.</Txt>}
         {rows.map((t, i) => (
@@ -60,4 +82,6 @@ const styles = StyleSheet.create({
   header: { gap: 2, marginBottom: Space.lg },
   title: { fontFamily: Fonts.numBold, letterSpacing: -0.5 },
   total: { padding: Space.lg, gap: 4 },
+  switch: { flexDirection: 'row', marginTop: Space.md, borderWidth: 1, borderRadius: 12, padding: 3, gap: 3 },
+  option: { flex: 1, minHeight: 36, alignItems: 'center', justifyContent: 'center', borderRadius: 9 },
 });
