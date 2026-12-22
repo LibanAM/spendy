@@ -70,6 +70,19 @@ describe('MoneyFlow', () => {
     expect(screen.getByText(/payments · transfers between your own accounts are left out/)).toBeTruthy();
     expect(screen.getByText('Tap a payment to see it or move it to another category.')).toBeTruthy();
   });
+  it('sorts by size when asked, and back to newest', async () => {
+    params({ kind: 'out', month: monthStart(todayLondon()) });
+    await renderStore(<MoneyFlow />);
+    await flush();
+    const amounts = () => screen.getAllByText(/^−?£[\d,]+\.\d\d$/).map((n) => Number(String(n.props.children).replace(/[^\d.]/g, ''))).slice(1);
+    const newest = amounts();
+    await fireEvent.press(screen.getByText('Largest'));
+    const largest = amounts();
+    expect(largest).toEqual([...largest].sort((a, b) => b - a));
+    expect(largest).not.toEqual(newest);
+    await fireEvent.press(screen.getByText('Newest'));
+    expect(amounts()).toEqual(newest);
+  });
   it('lists the payments in, defaulting to this month', async () => {
     params({ kind: 'in' });
     await renderStore(<MoneyFlow />);

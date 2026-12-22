@@ -4,14 +4,17 @@
 //   2. fetch new transactions (and replace pending ones)
 //   3. categorise them (your rules → UK merchants → Endute's category)
 //   4. mark transfers between your own accounts
-//   5. check this week's budgets and send push alerts once per category
+//   5. check this month's budgets and send push alerts once per category
+//   6. remind you to reconnect banks (10, 3 and 1 days before, then when one
+//      stops updating and every 3 days until it is fixed)
 
 import { createClient, type SupabaseClient } from 'npm:@supabase/supabase-js@2';
 
 import { detectTransfers, summariseMonth, type BudgetCategory } from '../_shared/budget.ts';
 import { categorise, type Rule } from '../_shared/categorise.ts';
-import { enduteClient } from '../_shared/endute.ts';
-import { addDays, monthStart, todayLondon } from '../_shared/week.ts';
+import { enduteClient, type EnduteAccount, type EnduteConnection } from '../_shared/endute.ts';
+import { banksFrom, connectionFor, dueReminders, inDaytime, reminderMessage } from '../_shared/reconnect.ts';
+import { addDays, londonHour, monthStart, todayLondon } from '../_shared/week.ts';
 
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL')!;
 const SERVICE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
@@ -58,10 +61,13 @@ export async function sync(db: SupabaseClient, userId: string) {
   const endute = enduteClient(ENDUTE_API_KEY);
   const today = todayLondon();
 
-  // 1. Accounts and balances.
+  // 1. Accounts and balances. Connection status says whether a bank has stopped
+  // syncing; if that can't be read, the saved status is left as it was.
   const accounts = await endute.accounts();
+  const connections = await endute.connections().catch(() => null);
   for (const a of accounts) {
     const bal = await endute.balance(a.id).catch(() => null);
+    const conn = connections ? connectionFor(connections, a.institution) : undefined;
     await db.from('accounts').upsert({
       id: a.id,
       user_id: userId,
@@ -75,6 +81,7 @@ export async function sync(db: SupabaseClient, userId: string) {
       balance_fetched_at: bal?.fetched_at ?? null,
       last_synced_at: a.last_synced_at,
       consent_renewal_due: a.consent_renewal_due,
+      ...(connections ? { connection_status: conn?.status ?? null, connection_expires_at: conn?.expires_at ?? null } : {}),
       updated_at: new Date().toISOString(),
     });
   }
@@ -168,7 +175,10 @@ export async function sync(db: SupabaseClient, userId: string) {
   // 5. Budgets and alerts for this month.
   const alerts = await checkBudgets(db, userId, today, (cats ?? []) as BudgetCategory[]);
 
-  return { accounts: accounts.length, newTransactions, transfersMarked: toMark.length, alerts };
+  // 6. Bank reconnect reminders.
+  const reminders = await checkReconnects(db, userId, today, accounts, connections ?? []);
+
+  return { accounts: accounts.length, newTransactions, transfersMarked: toMark.length, alerts, reminders };
 }
 
 async function checkBudgets(db: SupabaseClient, userId: string, today: string, cats: BudgetCategory[]) {
@@ -209,22 +219,52 @@ async function checkBudgets(db: SupabaseClient, userId: string, today: string, c
   }
   if (!messages.length) return 0;
 
-  const { data: tokens } = await db.from('device_tokens').select('token').eq('user_id', userId);
+  const sentPush = await sendPush(
+    db,
+    userId,
+    messages.map((m) => ({ title: m.title, body: m.body, data: { category_id: m.category_id, url: `/category/${m.category_id}` } })),
+  );
   // No phone registered yet: hold the alerts so they go out once one is.
-  if (!tokens?.length) return 0;
-  {
-    const payload = messages.flatMap((m) =>
-      tokens.map((t) => ({ to: t.token, title: m.title, body: m.body, sound: 'default', data: { category_id: m.category_id, url: `/category/${m.category_id}` } })),
-    );
-    const res = await fetch('https://exp.host/--/api/v2/push/send', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-      body: JSON.stringify(payload),
-    });
-    if (!res.ok) throw new Error(`push failed: ${res.status} ${await res.text()}`);
-  }
+  if (!sentPush) return 0;
   await db.from('alerts_sent').insert(messages.map((m) => ({ user_id: userId, period_start: start, category_id: m.category_id, level: m.level })));
   return messages.length;
+}
+
+/** Sends to every registered phone. Returns false, sending nothing, when there is none yet. */
+async function sendPush(db: SupabaseClient, userId: string, messages: { title: string; body: string; data: Record<string, string> }[]): Promise<boolean> {
+  const { data: tokens } = await db.from('device_tokens').select('token').eq('user_id', userId);
+  if (!tokens?.length) return false;
+  const payload = messages.flatMap((m) => tokens.map((t) => ({ to: t.token, title: m.title, body: m.body, sound: 'default', data: m.data })));
+  const res = await fetch('https://exp.host/--/api/v2/push/send', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  if (!res.ok) throw new Error(`push failed: ${res.status} ${await res.text()}`);
+  return true;
+}
+
+async function checkReconnects(
+  db: SupabaseClient,
+  userId: string,
+  today: string,
+  accounts: EnduteAccount[],
+  connections: EnduteConnection[],
+) {
+  const { data: settings } = await db.from('settings').select('notify_reconnect').eq('user_id', userId).maybeSingle();
+  if (settings?.notify_reconnect === false) return 0;
+  if (!inDaytime(londonHour())) return 0; // held until the next sync in the daytime
+
+  const { data: sent } = await db.from('bank_reminders_sent').select('institution, cycle, stage, last_sent_at').eq('user_id', userId);
+  const due = dueReminders(banksFrom(accounts, connections), sent ?? [], today);
+  if (!due.length) return 0;
+
+  // One notification, however many banks are due.
+  const { title, body } = reminderMessage(due);
+  if (!(await sendPush(db, userId, [{ title, body, data: { url: '/settings' } }]))) return 0;
+  const now = new Date().toISOString();
+  await db.from('bank_reminders_sent').upsert(due.map((r) => ({ user_id: userId, institution: r.bank.institution, cycle: r.cycle, stage: r.stage, last_sent_at: now })));
+  return due.length;
 }
 
 function gbp(n: number) {
