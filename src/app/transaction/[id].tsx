@@ -5,6 +5,7 @@ import { Pressable, ScrollView, StyleSheet, Switch, View } from 'react-native';
 import { Button, Card, EmojiBadge, Num, SectionTitle, Txt } from '@/components/ui';
 import { Radius, Space } from '@/constants/theme';
 import { useColours } from '@/hooks/use-theme';
+import { SYSTEM_CATEGORIES } from '@/lib/categories';
 import { dayLabel, signedMoney } from '@/lib/money';
 import { useStore } from '@/lib/store';
 
@@ -51,6 +52,25 @@ export default function TransactionSheet() {
               );
             })}
           </View>
+          <SectionTitle>Set aside</SectionTitle>
+          <View style={styles.grid}>
+            {(['savings', 'investments'] as const).map((id) => {
+              const cat = SYSTEM_CATEGORIES[id];
+              const selected = id === t.category_id;
+              return (
+                <Pressable
+                  key={id}
+                  onPress={() => pick(id)}
+                  style={[styles.chip, { backgroundColor: selected ? cat.color + '22' : c.surface, borderColor: selected ? cat.color : c.border }]}>
+                  <EmojiBadge emoji={cat.emoji} colour={cat.color} size={28} />
+                  <Txt size={14} weight={selected ? 'semibold' : 'regular'} numberOfLines={1} style={{ flexShrink: 1 }}>{cat.name}</Txt>
+                </Pressable>
+              );
+            })}
+          </View>
+          <Txt size={12} tone="faint" style={{ marginTop: Space.sm, paddingHorizontal: 2 }}>
+            Money set aside isn’t spending. It’s left out of Spent and Money out, and still shows in Upcoming.
+          </Txt>
           <Card style={styles.toggle}>
             <View style={{ flex: 1 }}>
               <Txt weight="medium">Always use this for {t.merchant}</Txt>

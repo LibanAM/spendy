@@ -29,6 +29,8 @@ describe('ui', () => {
   it('clamps bars', async () => {
     await render(<Bar ratio={2} colour="#000" />);
     await render(<Bar ratio={-1} colour="#000" track="#eee" height={4} />);
+    await render(<Bar ratio={0.5} colour="#000" more={{ ratio: 0.9, colour: '#f00' }} />);
+    await render(<Bar ratio={0.2} colour="#000" more={{ ratio: -1, colour: '#f00', opacity: 0.5 }} />);
   });
   it('has a button that can be pressed or disabled', async () => {
     const onPress = jest.fn();

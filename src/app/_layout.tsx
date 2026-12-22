@@ -99,6 +99,12 @@ function App({ fontsLoaded }: { fontsLoaded: boolean }) {
           options={{ title: 'Edit category', presentation: 'formSheet', sheetAllowedDetents: [0.85, 1], sheetGrabberVisible: true, headerShown: false }}
         />
         <Stack.Screen name="week/[from]" options={{ title: '' }} />
+        <Stack.Screen name="upcoming" options={{ title: '', headerBackTitle: 'Back', headerBackButtonDisplayMode: 'default' }} />
+        <Stack.Screen name="recurring/[key]" options={{ title: '', headerBackTitle: 'Back', headerBackButtonDisplayMode: 'default' }} />
+        <Stack.Screen
+          name="add-payment"
+          options={{ title: 'Add a payment', presentation: 'formSheet', sheetAllowedDetents: [0.9, 1], sheetGrabberVisible: true, headerShown: false }}
+        />
         <Stack.Screen name="money/[kind]" options={{ title: '', headerBackTitle: 'Back', headerBackButtonDisplayMode: 'default' }} />
       </Stack>}
       <NotificationRouter enabled={!showLoader} />
