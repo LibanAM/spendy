@@ -8,9 +8,10 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 
 import { ruleKeyFor } from '@shared/categorise';
+import type { RecurringSetting } from '@shared/recurring';
 import { addMonths, monthStart, todayLondon } from '@shared/week';
 
-import { DEFAULT_CATEGORIES, OLD_BUILTIN_LOOK, slugify } from './categories';
+import { DEFAULT_CATEGORIES, OLD_BUILTIN_LOOK, SYSTEM_CATEGORIES, slugify } from './categories';
 import { SAMPLE_ACCOUNTS, buildSampleTransactions } from './sample-data';
 import { supabase } from './supabase';
 import type { Account, Category, DataSource, Rule, Settings, Transaction } from './types';
@@ -23,6 +24,7 @@ interface LocalState {
   rules: Rule[];
   settings: Settings;
   overrides: Record<string, { category_id?: string; is_transfer?: boolean }>;
+  recurring: RecurringSetting[];
 }
 
 interface Store {
@@ -34,6 +36,8 @@ interface Store {
   accounts: Account[];
   rules: Rule[];
   settings: Settings;
+  /** What you've said about repeating payments (switched off, amount rule, added by hand). */
+  recurring: RecurringSetting[];
   lastSync: string | null;
   syncing: boolean;
   error: string | null;
@@ -44,6 +48,8 @@ interface Store {
   recategorise(txnId: string, categoryId: string, remember: boolean): Promise<void>;
   setTransfer(txnId: string, isTransfer: boolean): Promise<void>;
   updateSettings(patch: Partial<Settings>): Promise<void>;
+  saveRecurring(setting: RecurringSetting): Promise<void>;
+  removeRecurring(key: string): Promise<void>;
   syncNow(): Promise<void>;
   refresh(): Promise<void>;
 }
@@ -64,11 +70,12 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [rules, setRules] = useState<Rule[]>([]);
   const [settings, setSettings] = useState<Settings>(DEFAULT_SETTINGS);
+  const [recurring, setRecurring] = useState<RecurringSetting[]>([]);
   const [lastSync, setLastSync] = useState<string | null>(null);
   const [syncing, setSyncing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [authChecked, setAuthChecked] = useState(!supabase);
-  const local = useRef<LocalState>({ categories: DEFAULT_CATEGORIES, rules: [], settings: DEFAULT_SETTINGS, overrides: {} });
+  const local = useRef<LocalState>({ categories: DEFAULT_CATEGORIES, rules: [], settings: DEFAULT_SETTINGS, overrides: {}, recurring: [] });
 
   const source: DataSource = supabase && userId ? 'live' : 'sample';
 
@@ -82,6 +89,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     setCategories(l.categories);
     setRules(l.rules);
     setSettings(l.settings);
+    setRecurring(l.recurring);
     setAccounts(SAMPLE_ACCOUNTS);
     setTransactions(txns);
     setLastSync(null);
@@ -90,7 +98,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const loadLive = useCallback(async (db: SupabaseClient) => {
     // Six calendar months: enough for the monthly trend charts.
     const since = monthStart(addMonths(todayLondon(), -5));
-    const [c, t, a, r, s, run] = await Promise.all([
+    const [c, t, a, r, s, run, rp] = await Promise.all([
       db.from('categories').select('*').order('sort'),
       db
         .from('transactions')
@@ -102,8 +110,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       db.from('rules').select('id, match, category_id'),
       db.from('settings').select('*').maybeSingle(),
       db.from('accounts').select('last_synced_at').order('last_synced_at', { ascending: false }).limit(1).maybeSingle(),
+      db.from('recurring_payments').select('key, name, category_id, cadence, amount, next_date, enabled, amount_mode, manual'),
     ]);
-    const err = c.error ?? t.error ?? a.error ?? r.error ?? s.error;
+    const err = c.error ?? t.error ?? a.error ?? r.error ?? s.error ?? rp.error;
     if (err) throw new Error(err.message);
     setCategories((c.data ?? []).map((x) => ({ ...x, monthly_budget: x.monthly_budget == null ? null : Number(x.monthly_budget) })));
     setTransactions(
@@ -122,6 +131,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     );
     setAccounts((a.data ?? []).map((x) => ({ ...x, balance: x.balance == null ? null : Number(x.balance) })));
     setRules(r.data ?? []);
+    setRecurring((rp.data ?? []).map((x) => ({ ...x, amount: x.amount == null ? null : Number(x.amount) })));
     if (s.data) setSettings({ warn_at: Number(s.data.warn_at), notify_warning: s.data.notify_warning, notify_over: s.data.notify_over });
     setLastSync(run.data?.last_synced_at ?? null);
   }, []);
@@ -181,7 +191,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const addCategory = useCallback<Store['addCategory']>(
     async ({ name, emoji, color, monthly_budget }) => {
       let id = slugify(name);
-      const taken = new Set([...categories.map((c) => c.id), 'income', 'transfer']);
+      const taken = new Set([...categories.map((c) => c.id), ...Object.keys(SYSTEM_CATEGORIES)]);
       for (let i = 2; taken.has(id); i++) id = `${slugify(name)}_${i}`;
       const cat: Category = {
         id,
@@ -294,6 +304,26 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     [settings, live, userId, saveLocal],
   );
 
+  const saveRecurring = useCallback<Store['saveRecurring']>(
+    async (setting) => {
+      const next = [...recurring.filter((r) => r.key !== setting.key), setting];
+      setRecurring(next);
+      if (live && userId) await check(live.from('recurring_payments').upsert({ user_id: userId, ...setting }, { onConflict: 'user_id,key' }));
+      else await saveLocal({ recurring: next });
+    },
+    [recurring, live, userId, saveLocal],
+  );
+
+  const removeRecurring = useCallback<Store['removeRecurring']>(
+    async (key) => {
+      const next = recurring.filter((r) => r.key !== key);
+      setRecurring(next);
+      if (live) await check(live.from('recurring_payments').delete().eq('key', key));
+      else await saveLocal({ recurring: next });
+    },
+    [recurring, live, saveLocal],
+  );
+
   const syncNow = useCallback(async () => {
     setSyncing(true);
     setError(null);
@@ -314,11 +344,11 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 
   const value = useMemo<Store>(
     () => ({
-      ready, source, userId, categories, transactions, accounts, rules, settings, lastSync, syncing, error,
-      setBudget, addCategory, updateCategory, deleteCategory, recategorise, setTransfer, updateSettings, syncNow, refresh,
+      ready, source, userId, categories, transactions, accounts, rules, settings, recurring, lastSync, syncing, error,
+      setBudget, addCategory, updateCategory, deleteCategory, recategorise, setTransfer, updateSettings, saveRecurring, removeRecurring, syncNow, refresh,
     }),
-    [ready, source, userId, categories, transactions, accounts, rules, settings, lastSync, syncing, error,
-      setBudget, addCategory, updateCategory, deleteCategory, recategorise, setTransfer, updateSettings, syncNow, refresh],
+    [ready, source, userId, categories, transactions, accounts, rules, settings, recurring, lastSync, syncing, error,
+      setBudget, addCategory, updateCategory, deleteCategory, recategorise, setTransfer, updateSettings, saveRecurring, removeRecurring, syncNow, refresh],
   );
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
