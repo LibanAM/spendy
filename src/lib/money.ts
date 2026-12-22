@@ -63,3 +63,20 @@ export function weekdayLabel(iso: string): string {
 export function days(n: number): string {
   return `${n} ${n === 1 ? 'day' : 'days'}`;
 }
+
+/** "29/12/2026" (or "29-12-2026") as '2026-12-29', or null if it isn't a real date. */
+export function parseDate(s: string): string | null {
+  const m = /^(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})$/.exec(s.trim());
+  if (!m) return null;
+  const [d, mo, y] = [Number(m[1]), Number(m[2]), Number(m[3])];
+  const date = new Date(Date.UTC(y, mo - 1, d));
+  if (date.getUTCFullYear() !== y || date.getUTCMonth() !== mo - 1 || date.getUTCDate() !== d) return null;
+  return date.toISOString().slice(0, 10);
+}
+
+/** 1st, 2nd, 3rd, 4th ... 11th, 12th, 13th ... 21st */
+export function ordinal(n: number): string {
+  const teen = n % 100 >= 11 && n % 100 <= 13;
+  const suffix = teen ? 'th' : ({ 1: 'st', 2: 'nd', 3: 'rd' } as Record<number, string>)[n % 10] ?? 'th';
+  return `${n}${suffix}`;
+}

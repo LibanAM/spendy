@@ -22,6 +22,11 @@ jest.mock('@/hooks/use-period', () => {
   };
 });
 
+let mockForecast: any;
+jest.mock('@/hooks/use-upcoming', () => ({ useUpcoming: () => mockForecast }));
+const noForecast = () => ({ items: [], upcoming: [], totals: { total: 0, spending: 0, set_aside: 0 }, byCategory: [], paid: { list: [], total: 0 } });
+const due = (name: string, date: string, key = name, category_id = 'bills', amount = 10) => ({ key, name, category_id, date, amount, approx: false, late: false });
+
 const row = (id: string, spent: number, budget: number | null, status: CategoryPeriod['status'] = 'ok', ratio: number | null = budget ? spent / budget : null): CategoryPeriod =>
   ({ category_id: id, spent, budget, ratio, status, txn_ids: [], monthly_only: false });
 const summary = (categories: CategoryPeriod[]): PeriodSummary => ({
@@ -30,6 +35,7 @@ const summary = (categories: CategoryPeriod[]): PeriodSummary => ({
 
 beforeEach(() => {
   jest.clearAllMocks();
+  mockForecast = noForecast();
   mockSummary = summary([row('groceries', 50, 100), row('eating_out', 10, null), row('transport', 0, null)]);
 });
 
@@ -71,6 +77,64 @@ describe('This month screen', () => {
     mockSummary = summary([row('groceries', 85, 100, 'warning', null)]);
     await open();
     expect(screen.getByText("Groceries is at 0% of this month's budget")).toBeTruthy();
+  });
+  it('shows what is still to come, and what it leaves for everyday spending', async () => {
+    mockSummary = summary([row('groceries', 50, 100)]);
+    mockForecast = {
+      ...noForecast(),
+      upcoming: [due('PureGym', '2026-12-22'), due('ISA', '2026-12-29', 'isa', 'investments', 200)],
+      totals: { total: 210, spending: 10, set_aside: 200 },
+      byCategory: [{ category_id: 'groceries', spent: 50, due: 10, forecast: 60, budget: 100, over: 0 }],
+    };
+    await open();
+    expect(screen.getByText('Still to come')).toBeTruthy();
+    expect(screen.getByText('£210.00')).toBeTruthy();
+    expect(screen.getByText(/£40.00 of your budget is left for everyday spending/)).toBeTruthy();
+    expect(screen.getByText('£10.00 still due · £40.00 to spare')).toBeTruthy();
+    await fireEvent.press(screen.getByLabelText(/^PureGym, /));
+    expect(router.push).toHaveBeenCalledWith({ pathname: '/recurring/[key]', params: { key: 'PureGym' } });
+    await fireEvent.press(screen.getByLabelText('See all upcoming payments'));
+    expect(router.push).toHaveBeenCalledWith('/upcoming');
+  });
+  it('warns before a category goes over because of a payment still due', async () => {
+    mockSummary = summary([row('groceries', 90, 100, 'warning')]);
+    mockForecast = {
+      ...noForecast(),
+      upcoming: [due('Insurance', '2026-12-29')],
+      totals: { total: 10, spending: 10, set_aside: 0 },
+      byCategory: [{ category_id: 'groceries', spent: 90, due: 10, forecast: 100, budget: 100, over: 0 }],
+    };
+    await open();
+    expect(screen.getByText("Groceries is at 90% of this month's budget")).toBeTruthy();
+    mockForecast.byCategory = [{ category_id: 'groceries', spent: 90, due: 30, forecast: 120, budget: 100, over: 20 }];
+    await open();
+    expect(screen.getByText('Groceries is on course to go £20.00 over by the end of the month')).toBeTruthy();
+    mockSummary = summary([row('groceries', 90, 100, 'warning'), row('transport', 90, 100, 'warning')]);
+    mockForecast.byCategory.push({ category_id: 'transport', spent: 90, due: 30, forecast: 120, budget: 100, over: 20 });
+    await open();
+    expect(screen.getByText('2 categories are on course to go over budget')).toBeTruthy();
+  });
+  it('says so when the bills take you over budget, and copes with no budgets', async () => {
+    mockSummary = summary([row('groceries', 95, 100, 'warning')]);
+    mockForecast = {
+      ...noForecast(),
+      upcoming: [due('Insurance', '2026-12-29', 'ins', 'bills', 30)],
+      totals: { total: 30, spending: 30, set_aside: 0 },
+      byCategory: [{ category_id: 'groceries', spent: 95, due: 30, forecast: 125, budget: 100, over: 25 }],
+    };
+    await open();
+    expect(screen.getByText(/which takes you £25.00 over budget/)).toBeTruthy();
+    mockSummary = { ...summary([row('groceries', 5, null)]), total_budget: 0 };
+    mockForecast = { ...mockForecast, byCategory: [] };
+    await open();
+    expect(screen.getByText(/£30.00 of bills and subscriptions\./)).toBeTruthy();
+  });
+  it('does not show still-to-come for a past month', async () => {
+    mockForecast = { ...noForecast(), upcoming: [due('PureGym', '2026-12-22')], totals: { total: 10, spending: 10, set_aside: 0 } };
+    await open();
+    expect(screen.getByText('Still to come')).toBeTruthy();
+    await fireEvent.press(screen.getByLabelText('Previous month'));
+    expect(screen.queryByText('Still to come')).toBeNull();
   });
   it('moves between months', async () => {
     await open();

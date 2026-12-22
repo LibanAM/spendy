@@ -57,6 +57,18 @@ describe('Transaction sheet', () => {
     await flush();
     expect(router.back).toHaveBeenCalledTimes(2);
   });
+  it('sets a payment aside as savings or investments, and shows which is chosen', async () => {
+    const r = await open('out');
+    expect(screen.getByText('Set aside')).toBeTruthy();
+    expect(screen.getByText(/isn’t spending/)).toBeTruthy();
+    await fireEvent.press(screen.getByText('Investments'));
+    await flush();
+    expect(r.store().transactions.find((t) => t.id === 'out')!.category_id).toBe('investments');
+    expect(router.back).toHaveBeenCalledTimes(1);
+    await fireEvent.press(screen.getByText('Savings'));
+    await flush();
+    expect(r.store().transactions.find((t) => t.id === 'out')!.category_id).toBe('savings');
+  });
   it('marks a payment as a transfer', async () => {
     const r = await open('out');
     await fireEvent(screen.getAllByRole('switch')[1], 'valueChange', true);

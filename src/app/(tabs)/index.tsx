@@ -7,6 +7,8 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { addMonths, daysBetween, monthEnd, todayLondon } from '@shared/week';
 
 import { CategoryRow } from '@/components/category-row';
+import { StillToCome } from '@/components/still-to-come';
+import { useTxnLookups } from '@/components/txn-row';
 import { MonthSlide } from '@/components/month-slide';
 import { SampleBanner } from '@/components/sample-banner';
 import { SummaryCard } from '@/components/summary-card';
@@ -15,7 +17,8 @@ import { WeekRow } from '@/components/week-row';
 import { Fonts, Radius, Space } from '@/constants/theme';
 import { useColours } from '@/hooks/use-theme';
 import { useMonthSummary, useThisMonthStart, useWeeksOfMonth } from '@/hooks/use-period';
-import { monthLabel } from '@/lib/money';
+import { useUpcoming } from '@/hooks/use-upcoming';
+import { money, monthLabel } from '@/lib/money';
 import { useStore } from '@/lib/store';
 
 export default function ThisMonth() {
@@ -31,6 +34,8 @@ export default function ThisMonth() {
   };
   const s = useMonthSummary(start);
   const weeks = useWeeksOfMonth(start);
+  const forecast = useUpcoming(start);
+  const lookups = useTxnLookups();
   const today = todayLondon();
   const isCurrent = start === current;
   const daysLeft = isCurrent ? daysBetween(today, monthEnd(start)) + 1 : null;
@@ -45,8 +50,20 @@ export default function ThisMonth() {
 
   const over = rows.filter((r) => r.row.status === 'over');
   const near = rows.filter((r) => r.row.status === 'warning');
+  // Still to come: what is due before the month ends, and what it leaves of the budgets.
+  const forecastOf = (id: string) => forecast.byCategory.find((f) => f.category_id === id);
+  const willGoOver = rows.filter((r) => (forecastOf(r.cat.id)?.over ?? 0) > 0 && r.row.status !== 'over');
+  const dueInBudgets = forecast.byCategory.reduce((a, f) => a + f.due, 0);
+  const left = s.total_budget > 0 ? s.total_budget - s.categories.reduce((a, r) => a + (r.budget != null ? r.spent : 0), 0) - dueInBudgets : null;
   const banner = over.length
     ? { tone: 'over' as const, text: over.length === 1 ? `${over[0].cat.name} is over this month's budget` : `${over.length} categories are over budget` }
+    : willGoOver.length
+      ? {
+          tone: 'over' as const,
+          text: willGoOver.length === 1
+            ? `${willGoOver[0].cat.name} is on course to go ${money(forecastOf(willGoOver[0].cat.id)!.over)} over by the end of the month`
+            : `${willGoOver.length} categories are on course to go over budget`,
+        }
     : near.length
       ? {
           tone: 'warning' as const,
@@ -103,6 +120,18 @@ export default function ThisMonth() {
           </View>
         )}
 
+        {isCurrent && forecast.upcoming.length > 0 && (
+          <StillToCome
+            upcoming={forecast.upcoming}
+            spending={forecast.totals.spending}
+            setAside={forecast.totals.set_aside}
+            left={left}
+            category={lookups.category}
+            onOpen={(key) => router.push({ pathname: '/recurring/[key]', params: { key } })}
+            onSeeAll={() => router.push('/upcoming')}
+          />
+        )}
+
         <Heading right={<Txt size={13} tone="muted">Everyday spending, Mon to Sun</Txt>}>Weeks</Heading>
         <Card>
           {weeks.map((w, i) => (
@@ -130,7 +159,7 @@ export default function ThisMonth() {
           {shown.map(({ cat, row }, i) => (
             <View key={cat.id}>
               {i > 0 && <Divider />}
-              <CategoryRow cat={cat} row={row} onPress={() => router.push({ pathname: '/category/[id]', params: { id: cat.id, month: start } })} />
+              <CategoryRow cat={cat} row={row} forecast={isCurrent ? forecastOf(cat.id) : undefined} onPress={() => router.push({ pathname: '/category/[id]', params: { id: cat.id, month: start } })} />
             </View>
           ))}
         </Card>

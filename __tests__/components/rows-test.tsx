@@ -2,6 +2,8 @@ import { fireEvent, render, renderHook, screen } from '@testing-library/react-na
 import { router } from 'expo-router';
 
 import { CategoryRow } from '@/components/category-row';
+import { StillToCome } from '@/components/still-to-come';
+import { UpcomingRow } from '@/components/upcoming-row';
 import { TxnRow, useTxnLookups } from '@/components/txn-row';
 import { WeekRow } from '@/components/week-row';
 import { useColours } from '@/hooks/use-theme';
@@ -33,6 +35,17 @@ describe('CategoryRow', () => {
     expect(screen.getByText('£20.00 over')).toBeTruthy();
     await render(<CategoryRow cat={cat} row={row({ status: 'warning', ratio: null, spent: 80 })} />);
     await render(<CategoryRow cat={cat} row={row({ ratio: null })} />);
+  });
+  it('shows payments still due and where the category will end up', async () => {
+    const f = (over = {}) => ({ category_id: 'groceries', spent: 50, due: 20, forecast: 70, budget: 100, over: 0, ...over });
+    await render(<CategoryRow cat={cat} row={row()} forecast={f()} />);
+    expect(screen.getByText('£20.00 still due · £30.00 to spare')).toBeTruthy();
+    await render(<CategoryRow cat={cat} row={row({ spent: 90, ratio: 0.9, status: 'warning' })} forecast={f({ spent: 90, due: 25, forecast: 115, over: 15 })} />);
+    expect(screen.getByText('£25.00 still due · £15.00 over by month end')).toBeTruthy();
+    await render(<CategoryRow cat={cat} row={row({ spent: 120, ratio: 1.2, status: 'over' })} forecast={f({ spent: 120, due: 10, forecast: 130, over: 30 })} />);
+    expect(screen.getByText('£20.00 over · £10.00 still due')).toBeTruthy();
+    await render(<CategoryRow cat={cat} row={row({ budget: null, ratio: null, status: 'none' })} forecast={f()} />);
+    expect(screen.getAllByText('No budget set').length).toBeGreaterThan(0);
   });
   it('says when there is no budget', async () => {
     await render(<CategoryRow cat={cat} row={row({ budget: null, ratio: null, status: 'none' })} />);
@@ -112,5 +125,34 @@ describe('useTxnLookups', () => {
     expect(lookups.bank('nope')).toBeUndefined();
     const { result } = await renderHook(() => useColours());
     expect(result.current.accent).toBeTruthy();
+  });
+});
+
+const up = (over = {}) => ({ key: 'k', name: 'Octopus', category_id: 'bills', date: '2026-12-22', amount: 78, approx: false, late: false, ...over });
+const label = { name: 'Bills', emoji: '💡', color: '#B3A6E0' };
+
+describe('UpcomingRow', () => {
+  it('shows who, when and how much', async () => {
+    const onPress = jest.fn();
+    await render(<UpcomingRow u={up()} cat={label} onPress={onPress} />);
+    expect(screen.getByText('Tue 22 Dec · Bills')).toBeTruthy();
+    await fireEvent.press(screen.getByLabelText('Octopus, Tue 22 Dec, £78.00'));
+    expect(onPress).toHaveBeenCalled();
+  });
+  it('marks estimates and payments running late', async () => {
+    await render(<UpcomingRow u={up({ approx: true, late: true })} cat={label} onPress={jest.fn()} />);
+    expect(screen.getByText('About £78.00')).toBeTruthy();
+    expect(screen.getByText('Tue 22 Dec · Bills · running late')).toBeTruthy();
+  });
+});
+
+describe('StillToCome', () => {
+  const props = { upcoming: [up()], spending: 78, setAside: 0, left: 100, category: () => label, onOpen: jest.fn(), onSeeAll: jest.fn() };
+  it('counts one payment, and says only what applies', async () => {
+    await render(<StillToCome {...props} />);
+    expect(screen.getByText('1 payment')).toBeTruthy();
+    expect(screen.getByText('£78.00 of bills and subscriptions, so £100.00 of your budget is left for everyday spending.')).toBeTruthy();
+    await render(<StillToCome {...props} spending={0} setAside={200} />);
+    expect(screen.getByText('£200.00 goes to savings and investments.')).toBeTruthy();
   });
 });

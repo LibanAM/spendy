@@ -123,12 +123,20 @@ export function CircleButton({
   );
 }
 
-export function Bar({ ratio, colour, track, height = 8 }: { ratio: number; colour: string; track?: string; height?: number }) {
+export function Bar({
+  ratio, colour, track, height = 8, more,
+}: {
+  ratio: number; colour: string; track?: string; height?: number;
+  /** A second stretch after the first, for what is still to come. */
+  more?: { ratio: number; colour: string; opacity?: number };
+}) {
   const c = useColours();
   const w = Math.max(0, Math.min(1, ratio));
+  const w2 = more ? Math.max(0, Math.min(1 - w, more.ratio)) : 0;
   return (
-    <View style={{ height, borderRadius: height, backgroundColor: track ?? c.track, overflow: 'hidden' }}>
+    <View style={{ height, borderRadius: height, backgroundColor: track ?? c.track, overflow: 'hidden', flexDirection: 'row' }}>
       <View style={{ width: `${w * 100}%`, height: '100%', borderRadius: height, backgroundColor: colour }} />
+      {more && <View style={{ width: `${w2 * 100}%`, height: '100%', backgroundColor: more.colour, opacity: more.opacity ?? 1 }} />}
     </View>
   );
 }

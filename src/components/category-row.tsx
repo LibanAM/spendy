@@ -1,6 +1,7 @@
 import { StyleSheet, View } from 'react-native';
 
 import type { CategoryPeriod } from '@shared/budget';
+import type { CategoryForecast } from '@shared/recurring';
 
 import { Space, statusColour } from '@/constants/theme';
 import { useColours } from '@/hooks/use-theme';
@@ -9,10 +10,21 @@ import type { Category } from '@/lib/types';
 
 import { Bar, EmojiBadge, Num, PressableScale, Txt } from './ui';
 
-export function CategoryRow({ cat, row, onPress }: { cat: Category; row: CategoryPeriod; onPress?: () => void }) {
+export function CategoryRow({ cat, row, forecast, onPress }: { cat: Category; row: CategoryPeriod; /** Payments still due this month, and where the category will end up. */ forecast?: CategoryForecast; onPress?: () => void }) {
   const c = useColours();
   const colour = statusColour(c, row.status, cat.color);
   const left = row.budget != null ? row.budget - row.spent : null;
+  const willBeOver = !!forecast && forecast.over > 0;
+  const more = forecast && row.budget
+    ? willBeOver
+      ? { ratio: 1, colour: c.overBar }
+      : { ratio: forecast.due / row.budget, colour: cat.color, opacity: 0.5 }
+    : undefined;
+  const note = forecast
+    ? row.status === 'over'
+      ? `${money(-left!)} over · ${money(forecast.due)} still due`
+      : `${money(forecast.due)} still due · ${willBeOver ? `${money(forecast.over)} over by month end` : `${money(forecast.budget - forecast.forecast)} to spare`}`
+    : null;
   return (
     <PressableScale
       onPress={onPress}
@@ -34,11 +46,15 @@ export function CategoryRow({ cat, row, onPress }: { cat: Category; row: Categor
         </View>
         {row.budget != null ? (
           <>
-            <Bar ratio={row.ratio ?? 0} colour={colour} />
-            <Txt size={12} tone={row.status === 'over' ? 'over' : row.status === 'warning' ? 'warning' : 'muted'} weight={row.status === 'ok' ? 'regular' : 'semibold'}>
-              {left! < 0 ? `${money(-left!)} over` : `${money(left!)} left`}
-              {row.status === 'warning' ? ` · ${Math.round((row.ratio ?? 0) * 100)}% used` : ''}
-            </Txt>
+            <Bar ratio={row.ratio ?? 0} colour={colour} more={more} />
+            {note ? (
+              <Txt size={12} tone={row.status === 'over' || willBeOver ? 'over' : 'muted'} weight="semibold">{note}</Txt>
+            ) : (
+              <Txt size={12} tone={row.status === 'over' ? 'over' : row.status === 'warning' ? 'warning' : 'muted'} weight={row.status === 'ok' ? 'regular' : 'semibold'}>
+                {left! < 0 ? `${money(-left!)} over` : `${money(left!)} left`}
+                {row.status === 'warning' ? ` · ${Math.round((row.ratio ?? 0) * 100)}% used` : ''}
+              </Txt>
+            )}
           </>
         ) : (
           <Txt size={12} tone="faint">No budget set</Txt>
