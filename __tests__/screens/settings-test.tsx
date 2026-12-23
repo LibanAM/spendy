@@ -394,6 +394,16 @@ describe('Settings: your categories', () => {
   });
 });
 
+describe('About', () => {
+  it('credits the logo service and opens its website', async () => {
+    mockOpenBrowser.mockClear();
+    await open();
+    expect(screen.getByText('Logos provided by Logo.dev')).toBeTruthy();
+    await fireEvent.press(screen.getByLabelText('Shop logos, provided by Logo.dev'));
+    expect(mockOpenBrowser).toHaveBeenCalledWith('https://logo.dev');
+  });
+});
+
 describe('Settings: demo mode', () => {
   beforeEach(async () => { await AsyncStorage.clear(); });
 

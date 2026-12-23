@@ -121,6 +121,19 @@ In the Endute portal → Webhooks, add
 `https://<ref>.supabase.co/functions/v1/endute-webhook`, then
 `supabase secrets set ENDUTE_WEBHOOK_SECRET=whsec_...`.
 
+### 4b. Optional: shop logos
+
+Payments show the shop's logo when Spendy can find one. Make a free account at
+[logo.dev](https://www.logo.dev), copy its **secret** key (`sk_…`, under API keys), and
+store it only in Supabase (Project Settings → Edge Functions → Secrets, or
+`supabase secrets set LOGO_DEV_SECRET_KEY=sk_...`). Never put it in the app or GitHub.
+
+Each sync looks up shops it hasn't seen, once each, and keeps the logo in Supabase
+storage. The first couple of syncs work through your whole history (up to 80 shops a
+sync, to stay under Logo.dev's rate limit); tap **Sync now** again to finish sooner.
+Shops with no logo are asked about again after 30 days. Without the key, payments
+simply keep their category tile.
+
 ### 5. TestFlight
 
 ```powershell

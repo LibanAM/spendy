@@ -294,6 +294,17 @@ export default function Settings() {
         </>
       )}
 
+      <SectionTitle>About</SectionTitle>
+      <Card>
+        <Pressable accessibilityRole="link" accessibilityLabel="Shop logos, provided by Logo.dev" onPress={() => WebBrowser.openBrowserAsync('https://logo.dev')} style={styles.setting}>
+          <View style={{ flex: 1 }}>
+            <Txt weight="medium">Shop logos</Txt>
+            <Txt size={12} tone="muted">Logos provided by Logo.dev</Txt>
+          </View>
+          <SymbolView name="chevron.right" tintColor={c.textFaint} size={14} weight="semibold" />
+        </Pressable>
+      </Card>
+
       <Txt tone="faint" size={12} style={[styles.note, { textAlign: 'center', marginTop: Space.xl }]}>
         {demo ? 'Demo mode' : source === 'sample' ? 'Sample data' : 'Live data'} · Follows your iPhone’s light or dark mode
       </Txt>

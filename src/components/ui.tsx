@@ -1,4 +1,6 @@
+import { Image } from 'expo-image';
 import * as Haptics from 'expo-haptics';
+import { useState } from 'react';
 import { SymbolView, type SymbolViewProps } from 'expo-symbols';
 import { Platform, Pressable, StyleSheet, Text, View, type PressableProps, type StyleProp, type TextProps, type ViewProps, type ViewStyle } from 'react-native';
 import Animated, { useAnimatedStyle, useReducedMotion, useSharedValue, withTiming } from 'react-native-reanimated';
@@ -181,6 +183,44 @@ export function EmojiBadge({ emoji, colour, size = 38 }: { emoji: string; colour
         borderWidth: 2, borderColor: colour, alignItems: 'center', justifyContent: 'center',
       }}>
       <Text style={{ fontSize: size * 0.46 }}>{emoji}</Text>
+    </View>
+  );
+}
+
+/**
+ * A payment's picture: the shop's logo on a white tile with a small category
+ * badge in the corner, or just the category tile when there is no logo (or it
+ * won't load).
+ */
+export function MerchantTile({ logo, emoji, colour, size = 36 }: { logo: string | null; emoji: string; colour: string; size?: number }) {
+  const c = useColours();
+  const [broken, setBroken] = useState<string | null>(null);
+  if (!logo || broken === logo) return <EmojiBadge emoji={emoji} colour={colour} size={size} />;
+  const badge = Math.round(size * 0.5);
+  return (
+    <View style={{ width: size, height: size }}>
+      <View
+        style={{
+          width: size, height: size, borderRadius: size / 2.8, backgroundColor: '#FFFFFF', borderWidth: StyleSheet.hairlineWidth,
+          borderColor: c.border, overflow: 'hidden', alignItems: 'center', justifyContent: 'center',
+        }}>
+        <Image
+          testID="merchant-logo"
+          source={{ uri: logo }}
+          accessibilityIgnoresInvertColors
+          contentFit="contain"
+          style={{ width: size * 0.72, height: size * 0.72 }}
+          onError={() => setBroken(logo)}
+        />
+      </View>
+      <View
+        testID="category-badge"
+        style={{
+          position: 'absolute', right: -size * 0.1, bottom: -size * 0.1, width: badge, height: badge, borderRadius: badge / 2,
+          backgroundColor: colour + '66', borderWidth: 2, borderColor: c.surface, alignItems: 'center', justifyContent: 'center',
+        }}>
+        <Text style={{ fontSize: badge * 0.5 }}>{emoji}</Text>
+      </View>
     </View>
   );
 }
