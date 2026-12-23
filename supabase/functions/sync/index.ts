@@ -14,7 +14,7 @@ import { createClient, type SupabaseClient } from 'npm:@supabase/supabase-js@2';
 import { detectTransfers, summariseMonth, type BudgetCategory } from '../_shared/budget.ts';
 import { categorise, type Rule } from '../_shared/categorise.ts';
 import { enduteClient, type EnduteAccount, type EnduteConnection } from '../_shared/endute.ts';
-import { domainsToLookUp, fetchLogo, MAX_LOOKUPS_PER_SYNC, RETRY_MISSING_DAYS, type LogoRow } from '../_shared/logos.ts';
+import { domainsToLookUp, fetchLogo, MAX_LOOKUPS_PER_SYNC, RETRY_MISSING_DAYS, SUSPICIOUS_MISSES, type LogoRow } from '../_shared/logos.ts';
 import { banksFrom, connectionFor, dueReminders, inDaytime, reminderMessage } from '../_shared/reconnect.ts';
 import { addDays, londonHour, monthStart, todayLondon } from '../_shared/week.ts';
 
@@ -211,8 +211,9 @@ async function lookUpLogos(db: SupabaseClient, userId: string) {
   ]);
   const wanted = domainsToLookUp(txns ?? [], (known ?? []) as LogoRow[], new Date());
   const queue = wanted.slice(0, MAX_LOOKUPS_PER_SYNC);
-  const result = { found: 0, missing: 0, failed: 0, left: wanted.length - queue.length, stopped: null as string | null };
+  const result = { found: 0, missing: 0, failed: 0, left: wanted.length - queue.length, stopped: null as string | null, why: null as string | null };
 
+  const misses: string[] = [];
   const worker = async () => {
     while (!result.stopped && queue.length) {
       const domain = queue.shift()!;
@@ -220,15 +221,16 @@ async function lookUpLogos(db: SupabaseClient, userId: string) {
       if (r.kind === 'stop') {
         result.stopped = r.reason;
         result.left++;
-      } else if (r.kind === 'later') result.failed++;
-      else if (r.kind === 'missing') {
-        const retry = new Date(Date.now() + RETRY_MISSING_DAYS * 86400_000).toISOString();
-        await db.from('merchant_logos').upsert({ domain, status: 'missing', checked_at: new Date().toISOString(), retry_after: retry });
-        result.missing++;
+      } else if (r.kind === 'later') {
+        result.failed++;
+        result.why ??= `${domain}: ${r.why}`; // the first reason, so a run's details say what went wrong
+      } else if (r.kind === 'missing') {
+        misses.push(domain);
       } else {
         const { error } = await db.storage.from('merchant-logos').upload(`${domain}.webp`, r.bytes, { contentType: 'image/webp', upsert: true });
         if (error) {
           result.failed++;
+          result.why ??= `${domain}: saving failed: ${error.message}`;
           continue;
         }
         await db.from('merchant_logos').upsert({ domain, status: 'found', etag: r.etag, checked_at: new Date().toISOString(), retry_after: null });
@@ -238,6 +240,19 @@ async function lookUpLogos(db: SupabaseClient, userId: string) {
   };
   await Promise.all([worker(), worker(), worker(), worker()]);
   result.left += queue.length; // anything not reached because the run stopped early
+
+  // "No logo" is remembered for a month, so a run where nearly every shop said no
+  // (and none was found) is treated as a fault, not as 48 unknown shops: nothing
+  // is remembered and the next sync asks again.
+  if (misses.length >= SUSPICIOUS_MISSES && result.found === 0) {
+    result.failed += misses.length;
+    result.why ??= `all ${misses.length} lookups said "no logo" and none was found, so none was remembered`;
+  } else if (misses.length) {
+    const retry = new Date(Date.now() + RETRY_MISSING_DAYS * 86400_000).toISOString();
+    const checked = new Date().toISOString();
+    await db.from('merchant_logos').upsert(misses.map((domain) => ({ domain, status: 'missing', checked_at: checked, retry_after: retry })));
+    result.missing = misses.length;
+  }
   return result;
 }
 

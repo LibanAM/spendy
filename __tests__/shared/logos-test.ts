@@ -45,29 +45,28 @@ describe('fetchLogo', () => {
     global.fetch = fetchMock as unknown as typeof fetch;
   });
 
-  it('looks the website up with the secret key, then downloads a small WebP', async () => {
-    fetchMock
-      .mockResolvedValueOnce(json(200, { url: 'https://cdn.example.com/tesco?sig=abc', etag: 'e1' }))
-      .mockResolvedValueOnce({ ok: true, arrayBuffer: async () => new Uint8Array([1, 2, 3]).buffer });
+  const answer = (url: unknown = 'https://cdn.example.com/x', etag?: unknown) => json(200, { data: { url, ...(etag === undefined ? {} : { etag }) } });
+  const image = (bytes: number[] = [], type = 'image/webp') => ({ ok: true, status: 200, headers: { get: () => type }, arrayBuffer: async () => new Uint8Array(bytes).buffer });
+
+  it('looks the website up with the secret key, then downloads a WebP', async () => {
+    fetchMock.mockResolvedValueOnce(answer('https://cdn.example.com/tesco?sig=abc', 'e1')).mockResolvedValueOnce(image([1, 2, 3]));
     const r = await fetchLogo('tesco.com', 'sk_1');
     expect(r).toEqual({ kind: 'found', bytes: new Uint8Array([1, 2, 3]), etag: 'e1' });
     expect(fetchMock.mock.calls[0][0]).toBe('https://api.logo.dev/v2/brands/logo?domain=tesco.com');
     expect(fetchMock.mock.calls[0][1].headers.Authorization).toBe('Bearer sk_1');
     const link = String(fetchMock.mock.calls[1][0]);
     expect(link).toContain('format=webp');
-    expect(link).toContain('size=128');
+    expect(link).toContain('size=256');
     expect(link).toContain('sig=abc');
   });
   it('copes with an answer that has no etag', async () => {
-    fetchMock
-      .mockResolvedValueOnce(json(200, { url: 'https://cdn.example.com/x' }))
-      .mockResolvedValueOnce({ ok: true, arrayBuffer: async () => new ArrayBuffer(0) });
+    fetchMock.mockResolvedValueOnce(answer()).mockResolvedValueOnce(image());
+    expect(await fetchLogo('x.com', 'k')).toMatchObject({ kind: 'found', etag: null });
+    fetchMock.mockResolvedValueOnce(answer('https://cdn.example.com/x', 42)).mockResolvedValueOnce(image());
     expect(await fetchLogo('x.com', 'k')).toMatchObject({ kind: 'found', etag: null });
   });
-  it('says "no logo" for an unknown brand or an answer with no link', async () => {
+  it('says "no logo" only for a plain "not found"', async () => {
     fetchMock.mockResolvedValueOnce(json(404));
-    expect(await fetchLogo('nobody.com', 'k')).toEqual({ kind: 'missing' });
-    fetchMock.mockResolvedValueOnce(json(200, {}));
     expect(await fetchLogo('nobody.com', 'k')).toEqual({ kind: 'missing' });
   });
   it('stops everything when the key is refused or the limit is hit', async () => {
@@ -78,14 +77,26 @@ describe('fetchLogo', () => {
     fetchMock.mockResolvedValueOnce(json(429));
     expect(await fetchLogo('a.com', 'k')).toMatchObject({ kind: 'stop', reason: expect.stringContaining('429') });
   });
-  it('tries again later when the brand is still being prepared or something goes wrong', async () => {
+  it('tries again later, saying why, when the brand is still being prepared or something goes wrong', async () => {
     fetchMock.mockResolvedValueOnce(json(202));
-    expect(await fetchLogo('a.com', 'k')).toEqual({ kind: 'later' });
-    fetchMock.mockResolvedValueOnce(json(200, { url: 'http://insecure.example.com/x' }));
-    expect(await fetchLogo('a.com', 'k')).toEqual({ kind: 'later' });
-    fetchMock.mockResolvedValueOnce(json(200, { url: 'https://cdn.example.com/x' })).mockResolvedValueOnce({ ok: false });
-    expect(await fetchLogo('a.com', 'k')).toEqual({ kind: 'later' });
+    expect(await fetchLogo('a.com', 'k')).toEqual({ kind: 'later', why: 'lookup answered 202' });
+    fetchMock.mockResolvedValueOnce(json(500));
+    expect(await fetchLogo('a.com', 'k')).toEqual({ kind: 'later', why: 'lookup answered 500' });
+    fetchMock.mockResolvedValueOnce(json(200, { url: 'https://old-shape.example.com/x', other: 1 }));
+    expect(await fetchLogo('a.com', 'k')).toEqual({ kind: 'later', why: 'lookup answer had no data.url (keys: url,other)' });
+    fetchMock.mockResolvedValueOnce(json(200, null));
+    expect(await fetchLogo('a.com', 'k')).toEqual({ kind: 'later', why: 'lookup answer had no data.url (keys: none)' });
+    fetchMock.mockResolvedValueOnce(answer('http://insecure.example.com/x'));
+    expect(await fetchLogo('a.com', 'k')).toEqual({ kind: 'later', why: 'download link was not https' });
+    fetchMock.mockResolvedValueOnce(answer()).mockResolvedValueOnce({ ok: false, status: 403 });
+    expect(await fetchLogo('a.com', 'k')).toEqual({ kind: 'later', why: 'download answered 403' });
+    fetchMock.mockResolvedValueOnce(answer()).mockResolvedValueOnce(image([1], 'text/html'));
+    expect(await fetchLogo('a.com', 'k')).toEqual({ kind: 'later', why: 'download was not an image' });
+    fetchMock.mockResolvedValueOnce(answer()).mockResolvedValueOnce({ ok: true, status: 200, headers: { get: () => null }, arrayBuffer: async () => new ArrayBuffer(0) });
+    expect(await fetchLogo('a.com', 'k')).toEqual({ kind: 'later', why: 'download was not an image' });
     fetchMock.mockRejectedValueOnce(new Error('offline'));
-    expect(await fetchLogo('a.com', 'k')).toEqual({ kind: 'later' });
+    expect(await fetchLogo('a.com', 'k')).toEqual({ kind: 'later', why: 'offline' });
+    fetchMock.mockRejectedValueOnce('odd');
+    expect(await fetchLogo('a.com', 'k')).toEqual({ kind: 'later', why: 'odd' });
   });
 });
