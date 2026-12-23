@@ -56,6 +56,21 @@ interface Store {
 
 const Ctx = createContext<Store | null>(null);
 
+/**
+ * Which shop websites we hold a logo for. Kept apart from the main store so the
+ * (memoised) payment rows only redraw when this changes, not on every refresh.
+ */
+const LogoCtx = createContext<ReadonlySet<string>>(new Set());
+export function useHeldLogos(): ReadonlySet<string> {
+  return useContext(LogoCtx);
+}
+
+/** Each shop's name (lower case) → its website, for payments that are known only by name (Upcoming). */
+const DomainCtx = createContext<ReadonlyMap<string, string>>(new Map());
+export function useMerchantDomains(): ReadonlyMap<string, string> {
+  return useContext(DomainCtx);
+}
+
 export function useStore(): Store {
   const s = useContext(Ctx);
   if (!s) throw new Error('useStore outside StoreProvider');
@@ -71,6 +86,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [rules, setRules] = useState<Rule[]>([]);
   const [settings, setSettings] = useState<Settings>(DEFAULT_SETTINGS);
   const [recurring, setRecurring] = useState<RecurringSetting[]>([]);
+  const [logos, setLogos] = useState<ReadonlySet<string>>(new Set());
   const [lastSync, setLastSync] = useState<string | null>(null);
   const [syncing, setSyncing] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -92,13 +108,14 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     setRecurring(l.recurring);
     setAccounts(SAMPLE_ACCOUNTS);
     setTransactions(txns);
+    setLogos(new Set());
     setLastSync(null);
   }, []);
 
   const loadLive = useCallback(async (db: SupabaseClient) => {
     // Six calendar months: enough for the monthly trend charts.
     const since = monthStart(addMonths(todayLondon(), -5));
-    const [c, t, a, r, s, run, rp] = await Promise.all([
+    const [c, t, a, r, s, run, rp, lg] = await Promise.all([
       db.from('categories').select('*').order('sort'),
       db
         .from('transactions')
@@ -111,6 +128,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       db.from('settings').select('*').maybeSingle(),
       db.from('accounts').select('last_synced_at').order('last_synced_at', { ascending: false }).limit(1).maybeSingle(),
       db.from('recurring_payments').select('key, name, category_id, cadence, amount, next_date, enabled, amount_mode, manual'),
+      db.from('merchant_logos').select('domain').eq('status', 'found').limit(5000),
     ]);
     const err = c.error ?? t.error ?? a.error ?? r.error ?? s.error ?? rp.error;
     if (err) throw new Error(err.message);
@@ -133,6 +151,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     setRules(r.data ?? []);
     setRecurring((rp.data ?? []).map((x) => ({ ...x, amount: x.amount == null ? null : Number(x.amount) })));
     if (s.data) setSettings({ warn_at: Number(s.data.warn_at), notify_warning: s.data.notify_warning, notify_over: s.data.notify_over, notify_reconnect: s.data.notify_reconnect ?? true });
+    // Logos are a nicety: if they can't be read, payments simply show their category tile.
+    setLogos(new Set((lg.data ?? []).map((x) => x.domain)));
     setLastSync(run.data?.last_synced_at ?? null);
   }, []);
 
@@ -351,7 +371,19 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       setBudget, addCategory, updateCategory, deleteCategory, recategorise, setTransfer, updateSettings, saveRecurring, removeRecurring, syncNow, refresh],
   );
 
-  return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
+  const merchantDomains = useMemo(() => {
+    const m = new Map<string, string>();
+    for (const t of transactions) if (t.brand_domain) m.set(t.merchant.toLowerCase(), t.brand_domain);
+    return m;
+  }, [transactions]);
+
+  return (
+    <Ctx.Provider value={value}>
+      <LogoCtx.Provider value={logos}>
+        <DomainCtx.Provider value={merchantDomains}>{children}</DomainCtx.Provider>
+      </LogoCtx.Provider>
+    </Ctx.Provider>
+  );
 }
 
 /**

@@ -9,6 +9,9 @@ let script: Record<string, Result[]>;
 const getUser = jest.fn();
 const mockEndute = { accounts: jest.fn(), connections: jest.fn(), balance: jest.fn(), transactions: jest.fn() };
 jest.mock('@shared/endute', () => ({ enduteClient: () => mockEndute }));
+const mockFetchLogo = jest.fn();
+jest.mock('@shared/logos', () => ({ ...jest.requireActual('@shared/logos'), fetchLogo: (...a: unknown[]) => mockFetchLogo(...a) }));
+const mockUpload = jest.fn();
 
 const ENV = { SUPABASE_URL: 'https://x.supabase.co', SUPABASE_SERVICE_ROLE_KEY: 'svc', ENDUTE_API_KEY: 'edk', SYNC_SECRET: 'sync', OWNER_USER_ID: 'owner' };
 
@@ -27,6 +30,7 @@ function installDb() {
       return makeQuery(q.length > 1 ? q.shift()! : q[0], log, table);
     },
     auth: { getUser: (...a: unknown[]) => getUser(...a) },
+    storage: { from: (bucket: string) => ({ upload: (...a: unknown[]) => mockUpload(bucket, ...a) }) },
   };
 }
 
@@ -93,7 +97,7 @@ describe('who may run the sync', () => {
 describe('recording the run', () => {
   it('stores success details', async () => {
     const r = await run();
-    expect(r.body).toEqual({ accounts: 0, newTransactions: 0, transfersMarked: 0, alerts: 0, reminders: 0 });
+    expect(r.body).toEqual({ accounts: 0, newTransactions: 0, transfersMarked: 0, alerts: 0, reminders: 0, logos: { skipped: 'LOGO_DEV_SECRET_KEY is not set' } });
     expect(calls('sync_runs', 'update')[0][2]).toMatchObject({ ok: true, new_transactions: 0 });
   });
   it('stores failures, for errors and for other throwables', async () => {
@@ -338,5 +342,87 @@ describe('bank reconnect reminders', () => {
     script.device_tokens = [{ data: [] }];
     expect((await run()).body.reminders).toBe(0);
     expect(calls('bank_reminders_sent', 'upsert')).toHaveLength(0);
+  });
+});
+
+
+describe('shop logos', () => {
+  const KEYED = { ...ENV, LOGO_DEV_SECRET_KEY: 'sk_test' };
+  const bytes = new Uint8Array([1, 2, 3]);
+  const shops = (...domains: (string | null)[]) => domains.map((d) => ({ brand_domain: d, brand_confidence: null }));
+
+  beforeEach(() => {
+    load(KEYED);
+    mockUpload.mockResolvedValue({ error: null });
+    mockFetchLogo.mockResolvedValue({ kind: 'found', bytes, etag: 'e1' });
+  });
+
+  it('saves the website score with each payment', async () => {
+    mockEndute.accounts.mockResolvedValue([acct('a1')]);
+    mockEndute.transactions.mockResolvedValue([etxn('n1'), etxn('n2', { enrichment: undefined })]);
+    script.transactions = [{ data: null }, { data: null }, { data: [] }, { data: null }, { data: [] }];
+    await run();
+    const saved = calls('transactions', 'upsert').find((c) => Array.isArray(c[2]))![2] as Record<string, unknown>[];
+    expect(saved.map((r) => r.brand_confidence)).toEqual([1, null]);
+  });
+
+  it('looks up each new shop once and keeps the logo and the answer', async () => {
+    script.transactions = [{ data: shops('tesco.com', 'costa.co.uk', 'tesco.com', null) }];
+    script.merchant_logos = [{ data: [{ domain: 'costa.co.uk', status: 'found', retry_after: null }] }];
+    const r = await run();
+    expect(mockFetchLogo).toHaveBeenCalledTimes(1);
+    expect(mockFetchLogo).toHaveBeenCalledWith('tesco.com', 'sk_test');
+    expect(mockUpload).toHaveBeenCalledWith('merchant-logos', 'tesco.com.webp', bytes, { contentType: 'image/webp', upsert: true });
+    expect(calls('merchant_logos', 'upsert')[0][2]).toMatchObject({ domain: 'tesco.com', status: 'found', etag: 'e1', retry_after: null });
+    expect(r.body.logos).toEqual({ found: 1, missing: 0, failed: 0, left: 0, stopped: null });
+  });
+
+  it('remembers "no logo" for a month, so it is not asked again every sync', async () => {
+    script.transactions = [{ data: shops('nobody.com') }];
+    mockFetchLogo.mockResolvedValue({ kind: 'missing' });
+    const r = await run();
+    const row = calls('merchant_logos', 'upsert')[0][2] as { status: string; retry_after: string };
+    expect(row.status).toBe('missing');
+    expect(row.retry_after).toBe('2027-01-20T12:00:00.000Z');
+    expect(mockUpload).not.toHaveBeenCalled();
+    expect(r.body.logos).toMatchObject({ missing: 1 });
+  });
+
+  it('counts hiccups and failed saves without remembering them, so they are retried next sync', async () => {
+    script.transactions = [{ data: shops('a.com', 'b.com') }];
+    mockFetchLogo.mockResolvedValueOnce({ kind: 'later' }).mockResolvedValueOnce({ kind: 'found', bytes, etag: null });
+    mockUpload.mockResolvedValueOnce({ error: { message: 'bucket full' } });
+    const r = await run();
+    expect(r.body.logos).toMatchObject({ found: 0, failed: 2 });
+    expect(calls('merchant_logos', 'upsert')).toHaveLength(0);
+  });
+
+  it('works through a long history over several syncs, staying under the rate limit', async () => {
+    script.transactions = [{ data: shops(...Array.from({ length: 100 }, (_, i) => `shop${i}.com`)) }];
+    const r = await run();
+    expect(mockFetchLogo).toHaveBeenCalledTimes(80);
+    expect(r.body.logos).toMatchObject({ found: 80, left: 20 });
+  });
+
+  it('stops asking when Logo.dev says no, and says why', async () => {
+    script.transactions = [{ data: shops(...Array.from({ length: 10 }, (_, i) => `s${i}.com`)) }];
+    mockFetchLogo.mockResolvedValue({ kind: 'stop', reason: 'Logo.dev refused the key (401).' });
+    const r = await run();
+    expect(r.body.logos.stopped).toBe('Logo.dev refused the key (401).');
+    expect(mockFetchLogo.mock.calls.length).toBeLessThanOrEqual(4);
+    expect(r.body.logos.left).toBe(10);
+  });
+
+  it('copes with no history at all, and never lets a logo problem stop the bank sync', async () => {
+    script.transactions = [{ data: null }];
+    script.merchant_logos = [{ data: null }];
+    expect((await run()).body.logos).toMatchObject({ found: 0, left: 0 });
+    script.transactions = [{ data: shops('a.com') }];
+    mockFetchLogo.mockRejectedValueOnce(new Error('boom'));
+    const r = await run();
+    expect(r.status).toBe(200);
+    expect(r.body.logos).toEqual({ error: 'boom' });
+    mockFetchLogo.mockRejectedValueOnce('odd');
+    expect((await run()).body.logos).toEqual({ error: 'odd' });
   });
 });

@@ -7,12 +7,14 @@
 //   5. check this month's budgets and send push alerts once per category
 //   6. remind you to reconnect banks (10, 3 and 1 days before, then when one
 //      stops updating and every 3 days until it is fixed)
+//   7. fetch logos for shops we haven't looked up yet (once per shop, kept)
 
 import { createClient, type SupabaseClient } from 'npm:@supabase/supabase-js@2';
 
 import { detectTransfers, summariseMonth, type BudgetCategory } from '../_shared/budget.ts';
 import { categorise, type Rule } from '../_shared/categorise.ts';
 import { enduteClient, type EnduteAccount, type EnduteConnection } from '../_shared/endute.ts';
+import { domainsToLookUp, fetchLogo, MAX_LOOKUPS_PER_SYNC, RETRY_MISSING_DAYS, type LogoRow } from '../_shared/logos.ts';
 import { banksFrom, connectionFor, dueReminders, inDaytime, reminderMessage } from '../_shared/reconnect.ts';
 import { addDays, londonHour, monthStart, todayLondon } from '../_shared/week.ts';
 
@@ -21,6 +23,7 @@ const SERVICE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
 const ENDUTE_API_KEY = Deno.env.get('ENDUTE_API_KEY')!;
 const SYNC_SECRET = Deno.env.get('SYNC_SECRET')!;
 const OWNER_USER_ID = Deno.env.get('OWNER_USER_ID')!;
+const LOGO_DEV_SECRET_KEY = Deno.env.get('LOGO_DEV_SECRET_KEY') ?? '';
 
 const FIRST_SYNC_DAYS = 90; // about three months of history on the first run
 const OVERLAP_DAYS = 10; // re-read recent days so late-settling items aren't missed
@@ -147,6 +150,7 @@ export async function sync(db: SupabaseClient, userId: string) {
         merchant_name: t.enrichment?.merchant_name ?? null,
         enrichment_category: t.enrichment?.category ?? null,
         brand_domain: t.enrichment?.brand_domain ?? null,
+        brand_confidence: t.enrichment?.confidence ?? null,
         merchant_category_code: t.merchant_category_code,
         pending: t.pending,
         category_id,
@@ -178,7 +182,53 @@ export async function sync(db: SupabaseClient, userId: string) {
   // 6. Bank reconnect reminders.
   const reminders = await checkReconnects(db, userId, today, accounts, connections ?? []);
 
-  return { accounts: accounts.length, newTransactions, transfersMarked: toMark.length, alerts, reminders };
+  // 7. Shop logos. Never lets a logo problem stop the bank sync.
+  const logos = await lookUpLogos(db, userId).catch((e) => ({ error: e instanceof Error ? e.message : String(e) }));
+
+  return { accounts: accounts.length, newTransactions, transfersMarked: toMark.length, alerts, reminders, logos };
+}
+
+/**
+ * Looks up each shop's logo once and keeps it. The first runs after setup work
+ * through your whole history (up to MAX_LOOKUPS_PER_SYNC a run, to stay under
+ * Logo.dev's rate limit); after that only shops not seen before are looked up.
+ */
+async function lookUpLogos(db: SupabaseClient, userId: string) {
+  if (!LOGO_DEV_SECRET_KEY) return { skipped: 'LOGO_DEV_SECRET_KEY is not set' };
+  const [{ data: txns }, { data: known }] = await Promise.all([
+    db.from('transactions').select('brand_domain, brand_confidence').eq('user_id', userId).not('brand_domain', 'is', null).limit(5000),
+    db.from('merchant_logos').select('domain, status, retry_after'),
+  ]);
+  const wanted = domainsToLookUp(txns ?? [], (known ?? []) as LogoRow[], new Date());
+  const queue = wanted.slice(0, MAX_LOOKUPS_PER_SYNC);
+  const result = { found: 0, missing: 0, failed: 0, left: wanted.length - queue.length, stopped: null as string | null };
+
+  const worker = async () => {
+    while (!result.stopped && queue.length) {
+      const domain = queue.shift()!;
+      const r = await fetchLogo(domain, LOGO_DEV_SECRET_KEY);
+      if (r.kind === 'stop') {
+        result.stopped = r.reason;
+        result.left++;
+      } else if (r.kind === 'later') result.failed++;
+      else if (r.kind === 'missing') {
+        const retry = new Date(Date.now() + RETRY_MISSING_DAYS * 86400_000).toISOString();
+        await db.from('merchant_logos').upsert({ domain, status: 'missing', checked_at: new Date().toISOString(), retry_after: retry });
+        result.missing++;
+      } else {
+        const { error } = await db.storage.from('merchant-logos').upload(`${domain}.webp`, r.bytes, { contentType: 'image/webp', upsert: true });
+        if (error) {
+          result.failed++;
+          continue;
+        }
+        await db.from('merchant_logos').upsert({ domain, status: 'found', etag: r.etag, checked_at: new Date().toISOString(), retry_after: null });
+        result.found++;
+      }
+    }
+  };
+  await Promise.all([worker(), worker(), worker(), worker()]);
+  result.left += queue.length; // anything not reached because the run stopped early
+  return result;
 }
 
 async function checkBudgets(db: SupabaseClient, userId: string, today: string, cats: BudgetCategory[]) {
