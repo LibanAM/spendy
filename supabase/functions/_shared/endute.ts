@@ -2,6 +2,7 @@
 // Read-only. The API key (edk_…) lives only in Supabase secrets.
 
 const BASE = 'https://api.endute.com/v1';
+const MAX_PAGES = 400;
 
 export interface EnduteAccount {
   id: string;
@@ -94,11 +95,18 @@ export function enduteClient(apiKey: string) {
       return Array.isArray(body) ? body : body.results;
     },
     balance: (accountId: string) => get<EnduteBalance>(`/accounts/${accountId}/balances`),
-    /** All transactions since `from` (YYYY-MM-DD), following cursor pages. */
-    transactions: async (accountId: string, from: string): Promise<EnduteTransaction[]> => {
+    /**
+     * All transactions from `from` (YYYY-MM-DD) to `to` (or to now), following cursor
+     * pages. Pending ones are included unless asked otherwise, and only ever arrive
+     * on the first page, so a read of older days leaves them out.
+     */
+    transactions: async (accountId: string, from: string, opts: { to?: string; pending?: boolean } = {}): Promise<EnduteTransaction[]> => {
       const out: EnduteTransaction[] = [];
-      let next: string | null = `/accounts/${accountId}/transactions?from=${from}&include_pending=true`;
-      for (let page = 0; next && page < 50; page++) {
+      let next: string | null =
+        `/accounts/${accountId}/transactions?from=${from}${opts.to ? `&to=${opts.to}` : ''}&include_pending=${opts.pending ?? true}`;
+      for (let page = 0; next; page++) {
+        // Better to fail loudly than to quietly save a list with its end cut off.
+        if (page >= MAX_PAGES) throw new Error(`Endute: more than ${MAX_PAGES} pages of transactions from ${from}`);
         const body: { next: string | null; results: EnduteTransaction[] } = await get(next);
         out.push(...body.results);
         next = body.next;

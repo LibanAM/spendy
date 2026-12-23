@@ -49,6 +49,22 @@ describe('store in live mode', () => {
     expect(s.lastSync).toBe('2026-12-20T10:00:00Z');
   });
 
+  it('reads every payment, however many, and from before the last six months', async () => {
+    const { store } = await renderStore();
+    await flush();
+    expect(calls('transactions', 'gte')).toHaveLength(0); // no cut-off date
+    expect(calls('transactions', 'range')[0].slice(2)).toEqual([0, 999]);
+    expect(store().transactions).toHaveLength(4);
+  });
+
+  it('still shows payments when the shop logos cannot be read', async () => {
+    mockFake.tables.merchant_logos = { error: { message: 'no logos today' } };
+    const { store } = await renderStore();
+    await flush();
+    expect(store().transactions).toHaveLength(4);
+    expect(store().error).toBeNull();
+  });
+
   it('copes with empty tables and no saved settings', async () => {
     mockFake.tables = { categories: {}, transactions: {}, accounts: {}, rules: {}, settings: {}, recurring_payments: {} };
     const { store } = await renderStore();

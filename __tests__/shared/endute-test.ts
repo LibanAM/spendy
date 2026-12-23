@@ -58,11 +58,16 @@ describe('enduteClient', () => {
     expect(calls[1].url).toBe('https://api.endute.com/v1/next-page');
   });
 
-  it('stops after 50 pages', async () => {
-    const replies = Array.from({ length: 60 }, () => ({ body: { next: '/more', results: [] } }));
-    const calls = mockFetch(replies);
-    await enduteClient('k').transactions('a', '2026-12-01');
-    expect(calls).toHaveLength(50);
+  it('reads a date range, and can leave pending payments out', async () => {
+    const calls = mockFetch([{ body: { next: null, results: [] } }]);
+    await enduteClient('k').transactions('a', '2026-01-01', { to: '2026-03-31', pending: false });
+    expect(calls[0].url).toContain('/accounts/a/transactions?from=2026-01-01&to=2026-03-31&include_pending=false');
+  });
+
+  it('fails rather than hand back a list with its end cut off', async () => {
+    const calls = mockFetch(Array.from({ length: 450 }, () => ({ body: { next: '/more', results: [] } })));
+    await expect(enduteClient('k').transactions('a', '2026-12-01')).rejects.toThrow('more than 400 pages');
+    expect(calls).toHaveLength(400);
   });
 
   it('waits and retries when rate limited, then gives up after three tries', async () => {
