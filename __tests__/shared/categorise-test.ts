@@ -1,6 +1,7 @@
 import { categorise, fromEnrichment, haystack, ruleKeyFor, type CategorisableTxn } from '@shared/categorise';
 
 const known = new Set(['groceries', 'eating_out', 'custom', 'other']);
+const knownWithCar = new Set([...known, 'car']);
 const tx = (over: Partial<CategorisableTxn> = {}): CategorisableTxn => ({ description: 'Card payment', amount: -5, ...over });
 
 describe('fromEnrichment', () => {
@@ -77,10 +78,34 @@ describe('categorise', () => {
   });
   it.each([
     ['5422', 'groceries'], ['5499', 'groceries'], ['5812', 'eating_out'], ['4111', 'transport'], ['4121', 'transport'],
-    ['5541', 'transport'], ['5542', 'transport'], ['7523', 'transport'], ['4900', 'bills'], ['4814', 'bills'],
+    ['5541', 'car'], ['5542', 'car'], ['7523', 'car'], ['7542', 'car'], ['5532', 'car'], ['4900', 'bills'], ['4814', 'bills'],
     ['6300', 'bills'], ['5912', 'health'], ['8011', 'health'], ['7832', 'entertainment'], ['7922', 'entertainment'],
     ['7991', 'entertainment'], ['7996', 'entertainment'], ['5651', 'shopping'], ['9999', 'other'], ['abc', 'other'],
   ])('maps card code %s to %s', (mcc, cat) => {
-    expect(categorise(tx({ description: 'zzz', merchant_category_code: mcc }), [], known)).toBe(cat);
+    expect(categorise(tx({ description: 'zzz', merchant_category_code: mcc }), [], knownWithCar)).toBe(cat);
+  });
+});
+
+describe('car', () => {
+  const withCar = knownWithCar;
+  it('sorts petrol, car insurance, parking and garage spend into Car', () => {
+    for (const name of ['SHELL OAKLEIGH', 'BP 4421', 'Tesco Petrol', 'Hastings Direct car insurance', 'DVLA VEHICLE TAX', 'RINGGO', 'Halfords', 'Kwik Fit']) {
+      expect(categorise(tx({ merchant_name: name }), [], withCar)).toBe('car');
+    }
+  });
+  it('uses Endute fuel and auto categories', () => {
+    expect(categorise(tx({ enrichment_category: 'Auto & Transport > Gas & Fuel' }), [], withCar)).toBe('car');
+    expect(categorise(tx({ enrichment_category: 'Auto & Transport > Auto Insurance' }), [], withCar)).toBe('car');
+    expect(categorise(tx({ enrichment_category: 'Auto & Transport > Public Transportation' }), [], withCar)).toBe('transport');
+  });
+  it('leaves home and other insurance in Bills, and trains and buses in Transport', () => {
+    expect(categorise(tx({ merchant_name: 'Aviva home insurance' }), [], withCar)).toBe('bills');
+    expect(categorise(tx({ merchant_name: 'Trainline' }), [], withCar)).toBe('transport');
+  });
+  it('falls back to Transport if the Car category does not exist (deleted, or not added yet)', () => {
+    expect(categorise(tx({ merchant_name: 'Shell' }), [], known)).toBe('transport');
+  });
+  it('lets your own rule override', () => {
+    expect(categorise(tx({ merchant_name: 'Shell' }), [{ match: 'shell', category_id: 'groceries' }], withCar)).toBe('groceries');
   });
 });

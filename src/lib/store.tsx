@@ -424,7 +424,18 @@ function upgradeLocal(l: LocalState): LocalState {
     }
     return next;
   });
-  return { ...l, categories };
+  return { ...l, categories: withCar(categories) };
+}
+
+/** Add the built-in Car category, after Transport, for saved data from before it existed. */
+function withCar(categories: Category[]): Category[] {
+  if (categories.some((c) => c.id === 'car')) return categories;
+  const car = DEFAULT_CATEGORIES.find((d) => d.id === 'car');
+  const after = categories.find((c) => c.id === 'transport');
+  if (!car || !after) return categories;
+  const sort = after.sort + 1;
+  return [...categories.map((c) => (c.sort > after.sort ? { ...c, sort: c.sort + 1 } : c)), { ...car, sort, monthly_budget: null }]
+    .sort((a, b) => a.sort - b.sort);
 }
 
 /** The sync explains a refusal in its JSON body; show that, not "non-2xx status". */

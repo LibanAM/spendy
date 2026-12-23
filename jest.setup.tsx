@@ -23,6 +23,11 @@ jest.mock('expo-local-authentication', () => ({
   SecurityLevel: { NONE: 0, SECRET: 1, BIOMETRIC_WEAK: 2, BIOMETRIC_STRONG: 3 },
 }));
 
+// The home screen widget only exists in a real build.
+jest.mock('expo-widgets', () => ({
+  createWidget: () => ({ updateTimeline: jest.fn(), updateSnapshot: jest.fn(), reload: jest.fn() }),
+}));
+
 // Navigation: record where the app tries to go; tests set globalThis.__params for the open screen.
 jest.mock('expo-router', () => {
   const { View } = require('react-native');

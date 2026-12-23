@@ -11,6 +11,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { CloudLoader } from '@/components/cloud-loader';
 import { LockScreen } from '@/components/lock-screen';
 import { NotificationRouter } from '@/components/notification-router';
+import { WidgetSync } from '@/components/widget-sync';
 import { Fonts, Palette, Radius } from '@/constants/theme';
 import { LockProvider } from '@/lib/app-lock';
 import { useOtaUpdates } from '@/lib/app-updates';
@@ -116,6 +117,7 @@ function App({ fontsLoaded }: { fontsLoaded: boolean }) {
         <Stack.Screen name="money/[kind]" options={{ title: '', headerBackTitle: 'Back', headerBackButtonDisplayMode: 'default' }} />
       </Stack>}
       <NotificationRouter enabled={!showLoader} />
+      <WidgetSync />
       {updateReady && !showLoader && (
         <Pressable
           accessibilityRole="button"
