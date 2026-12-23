@@ -353,7 +353,7 @@ describe('Settings: alerts', () => {
   });
   it('turns each alert on and off', async () => {
     const r = await open();
-    const [warn, over] = screen.getAllByRole('switch');
+    const [, warn, over] = screen.getAllByRole('switch'); // the first switch is Demo mode
     await fireEvent(warn, 'valueChange', false);
     await fireEvent(over, 'valueChange', false);
     await flush();
@@ -393,3 +393,56 @@ describe('Settings: your categories', () => {
     expect(screen.getByText('rls says no')).toBeTruthy();
   });
 });
+
+describe('Settings: demo mode', () => {
+  beforeEach(async () => { await AsyncStorage.clear(); });
+
+  it('is off to start with, and offers to show made-up data', async () => {
+    live();
+    await open();
+    expect(screen.getByText(/Show made-up data instead of your own/)).toBeTruthy();
+    expect(screen.getByLabelText('Demo mode').props.value).toBe(false);
+    expect(screen.getByText('Sign out')).toBeTruthy();
+    expect(screen.getByText('Link a bank')).toBeTruthy();
+  });
+
+  it('hides your account and banks, pauses sync, and comes back when switched off', async () => {
+    live([account('Barclays')]);
+    await open();
+    await fireEvent(screen.getByLabelText('Demo mode'), 'valueChange', true);
+    await flush();
+    expect(screen.getByText('Demo mode is on')).toBeTruthy();
+    expect(screen.getByText(/Budget alerts and bank reminders are paused/)).toBeTruthy();
+    expect(screen.getByText(/your own account isn’t shown/)).toBeTruthy();
+    expect(screen.queryByText('Sign out')).toBeNull();
+    expect(screen.queryByText('Link a bank')).toBeNull();
+    expect(screen.queryByText('Barclays')).toBeNull(); // the real bank
+    expect(screen.getByText('Monzo')).toBeTruthy(); // the demo bank
+    expect(screen.getByText('Sync paused in demo mode')).toBeTruthy();
+    expect(screen.getByText(/Demo mode ·/)).toBeTruthy();
+    await fireEvent.press(screen.getByText('Sync paused in demo mode'));
+    expect(mockFake!.invoke).not.toHaveBeenCalled();
+
+    await fireEvent(screen.getByLabelText('Demo mode'), 'valueChange', false);
+    await flush();
+    expect(screen.getByText('Sign out')).toBeTruthy();
+    expect(screen.getByText('Barclays')).toBeTruthy();
+    expect(screen.getByText('Sync now')).toBeTruthy();
+    expect(screen.getByText(/Live data ·/)).toBeTruthy();
+  });
+
+  it('says so when it cannot be switched', async () => {
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+    live();
+    await open();
+    jest.spyOn(AsyncStorage, 'setItem').mockRejectedValueOnce(new Error('disk full'));
+    await fireEvent(screen.getByLabelText('Demo mode'), 'valueChange', true);
+    await flush();
+    expect(alert).toHaveBeenCalledWith('Couldn’t change demo mode', 'disk full');
+    jest.spyOn(AsyncStorage, 'setItem').mockRejectedValueOnce('nope');
+    await fireEvent(screen.getByLabelText('Demo mode'), 'valueChange', true);
+    await flush();
+    expect(alert).toHaveBeenCalledWith('Couldn’t change demo mode', 'nope');
+  });
+});
+
