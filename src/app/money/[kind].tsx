@@ -10,6 +10,7 @@ import { Card, Divider, Num, Txt } from '@/components/ui';
 import { Fonts, Space } from '@/constants/theme';
 import { useColours } from '@/hooks/use-theme';
 import { money, monthLabel } from '@/lib/money';
+import { usePullToSync } from '@/hooks/use-pull-to-sync';
 import { useStore } from '@/lib/store';
 
 /** Every payment in, or every payment out, for one month: the list behind the two boxes on the month card. */
@@ -19,6 +20,7 @@ export default function MoneyFlow() {
   const kind = params.kind === 'in' ? 'in' : 'out';
   const start = monthStart(params.month ?? todayLondon());
   const { transactions } = useStore();
+  const pullToSync = usePullToSync();
   const lookups = useTxnLookups();
 
   const [order, setOrder] = useState<'newest' | 'largest'>('newest');
@@ -32,7 +34,7 @@ export default function MoneyFlow() {
   const spread = rows.reduce((a, t) => a + (spreadOver(t) ? -t.amount : 0), 0);
 
   return (
-    <ScrollView style={{ backgroundColor: c.ground }} contentContainerStyle={{ padding: Space.lg, paddingBottom: 80 }}>
+    <ScrollView refreshControl={pullToSync} style={{ backgroundColor: c.ground }} contentContainerStyle={{ padding: Space.lg, paddingBottom: 80 }}>
       <Stack.Screen options={{ title: '' }} />
       <View style={styles.header}>
         <Txt size={13} weight="medium" tone="muted">{monthLabel(start)}</Txt>

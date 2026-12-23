@@ -13,6 +13,7 @@ import { Fonts, Space } from '@/constants/theme';
 import { useColours } from '@/hooks/use-theme';
 import { useWeekSummary } from '@/hooks/use-period';
 import { dayLabel, money, monthName, rangeLabel, weekdayLabel } from '@/lib/money';
+import { usePullToSync } from '@/hooks/use-pull-to-sync';
 import { useStore } from '@/lib/store';
 import type { Transaction } from '@/lib/types';
 
@@ -21,6 +22,7 @@ export default function WeekView() {
   const c = useColours();
   const params = useLocalSearchParams<{ from: string }>();
   const { categories, transactions } = useStore();
+  const pullToSync = usePullToSync();
   const lookups = useTxnLookups();
   const today = todayLondon();
 
@@ -58,7 +60,7 @@ export default function WeekView() {
   const visible = showAll ? groups : groups.slice(0, 2);
 
   return (
-    <ScrollView style={{ backgroundColor: c.ground }} contentContainerStyle={{ padding: Space.lg, paddingBottom: 80 }}>
+    <ScrollView refreshControl={pullToSync} style={{ backgroundColor: c.ground }} contentContainerStyle={{ padding: Space.lg, paddingBottom: 80 }}>
       <Stack.Screen options={{ title: '', headerBackTitle: monthName(month), headerBackButtonDisplayMode: 'default' }} />
       <View style={styles.header}>
         <View style={{ flex: 1, gap: 2 }}>

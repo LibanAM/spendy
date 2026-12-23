@@ -12,6 +12,7 @@ import { Fonts, Space, statusColour } from '@/constants/theme';
 import { useColours } from '@/hooks/use-theme';
 import { useCategoryTrend, useMonthSummary, useThisMonthStart } from '@/hooks/use-period';
 import { days, money, monthLabel, monthName, monthShortLabel, parseMoney, rangeLabel, shortDate } from '@/lib/money';
+import { usePullToSync } from '@/hooks/use-pull-to-sync';
 import { useStore } from '@/lib/store';
 
 export default function CategoryDetail() {
@@ -21,6 +22,7 @@ export default function CategoryDetail() {
   const thisMonth = useThisMonthStart();
   const start = monthStart(params.month ?? params.week ?? thisMonth);
   const { categories, transactions, settings, setBudget } = useStore();
+  const pullToSync = usePullToSync();
   const cat = categories.find((x) => x.id === id);
   const s = useMonthSummary(start);
   // Opened from a week: the top card and the transactions cover just that week.
@@ -70,7 +72,7 @@ export default function CategoryDetail() {
   };
 
   return (
-    <ScrollView style={{ backgroundColor: c.ground }} contentContainerStyle={{ padding: Space.lg, paddingBottom: 80 }} keyboardShouldPersistTaps="handled">
+    <ScrollView refreshControl={pullToSync} style={{ backgroundColor: c.ground }} contentContainerStyle={{ padding: Space.lg, paddingBottom: 80 }} keyboardShouldPersistTaps="handled">
       <Stack.Screen
         options={{
           title: '',

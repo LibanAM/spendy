@@ -9,6 +9,7 @@ import { Fonts, Radius, Space, statusColour } from '@/constants/theme';
 import { useColours } from '@/hooks/use-theme';
 import { useMonthSummary, useThisMonthStart } from '@/hooks/use-period';
 import { money, parseMoney } from '@/lib/money';
+import { usePullToSync } from '@/hooks/use-pull-to-sync';
 import { useStore } from '@/lib/store';
 import type { Category } from '@/lib/types';
 
@@ -16,6 +17,7 @@ export default function Budgets() {
   const c = useColours();
   const insets = useSafeAreaInsets();
   const { categories, settings } = useStore();
+  const pullToSync = usePullToSync();
   const s = useMonthSummary(useThisMonthStart());
   const sorted = [...categories].sort((a, b) => a.sort - b.sort);
   const total = sorted.reduce((a, x) => a + (x.monthly_budget ?? 0), 0);
@@ -23,6 +25,7 @@ export default function Budgets() {
   return (
     <KeyboardAvoidingView behavior="padding" style={{ flex: 1, backgroundColor: c.ground }}>
       <ScrollView
+        refreshControl={pullToSync}
         keyboardDismissMode="on-drag"
         keyboardShouldPersistTaps="handled"
         contentContainerStyle={{ paddingTop: insets.top + Space.md, paddingHorizontal: Space.lg, paddingBottom: insets.bottom + 140 }}>
