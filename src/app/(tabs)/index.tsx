@@ -10,6 +10,7 @@ import { CategoryRow } from '@/components/category-row';
 import { StillToCome } from '@/components/still-to-come';
 import { useTxnLookups } from '@/components/txn-row';
 import { MonthSlide } from '@/components/month-slide';
+import { ReconnectBanner } from '@/components/reconnect';
 import { SampleBanner } from '@/components/sample-banner';
 import { SummaryCard } from '@/components/summary-card';
 import { Card, CircleButton, Divider, Heading, Txt } from '@/components/ui';
@@ -99,6 +100,7 @@ export default function ThisMonth() {
       </View>
 
       <SampleBanner />
+      <ReconnectBanner />
       {error && (
         <Txt tone="over" size={13} style={{ marginBottom: Space.sm }}>
           Couldn’t refresh: {error}

@@ -28,8 +28,8 @@ const cats: Category[] = [
   { id: 'bills', name: 'Bills', emoji: '💡', color: '#2', monthly_budget: null, spread_monthly: true, sort: 1, builtin: true },
 ];
 const accts: Account[] = [
-  { id: 'a1', institution: 'Lloyds', name: 'Current', account_type: null, masked_identifier: '••1234', balance: null, last_synced_at: null, consent_renewal_due: null },
-  { id: 'a2', institution: 'Monzo', name: 'Pot', account_type: null, masked_identifier: null, balance: null, last_synced_at: null, consent_renewal_due: null },
+  { id: 'a1', institution: 'Lloyds', name: 'Current', account_type: null, masked_identifier: '••1234', balance: null, last_synced_at: null, consent_renewal_due: null, connection_status: null, connection_expires_at: null },
+  { id: 'a2', institution: 'Monzo', name: 'Pot', account_type: null, masked_identifier: null, balance: null, last_synced_at: null, consent_renewal_due: null, connection_status: null, connection_expires_at: null },
 ];
 
 describe('exportWindow', () => {
