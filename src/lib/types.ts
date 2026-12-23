@@ -20,6 +20,9 @@ export interface Account {
   balance: number | null;
   last_synced_at: string | null;
   consent_renewal_due: string | null;
+  /** Endute's view of the bank connection: linked, expired, suspended, ... */
+  connection_status: string | null;
+  connection_expires_at: string | null;
 }
 
 export interface Transaction {
@@ -45,6 +48,7 @@ export interface Settings {
   warn_at: number; // 0.5 – 0.95
   notify_warning: boolean;
   notify_over: boolean;
+  notify_reconnect: boolean;
 }
 
 export type DataSource = 'sample' | 'live';

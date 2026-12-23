@@ -201,18 +201,84 @@ describe('Settings: banks', () => {
     await fireEvent.press(screen.getByText('Link a bank'));
     expect(mockOpenBrowser).toHaveBeenCalledWith('https://endute.com/connect');
   });
-  it('shows when each consent runs out, balances and the last sync', async () => {
+  it('shows where each bank is in its 90 days, balances and the last sync', async () => {
     live([
       account('Soon', { consent_renewal_due: '2026-12-25T00:00:00Z' }),
+      account('Tomorrow', { consent_renewal_due: '2026-12-22T00:00:00Z' }),
       account('Expired', { consent_renewal_due: '2026-12-10', account_type: 'credit_card', balance: null }),
       account('Later', { consent_renewal_due: '2027-02-01', masked_identifier: null, name: '' }),
       account('Never'),
     ]);
     await open();
     expect(screen.getByText('Reconnect in 4 days')).toBeTruthy();
-    expect(screen.getByText('Consent expired: reconnect in the Endute portal')).toBeTruthy();
-    expect(screen.getByText('Reconnect in 42 days')).toBeTruthy();
+    expect(screen.getByText('Reconnect tomorrow')).toBeTruthy();
+    expect(screen.getByText('Not updating since 10 Dec')).toBeTruthy();
+    expect(screen.getByText('Connected · next check 1 Feb')).toBeTruthy();
     expect(screen.getByText(/Last synced/)).toBeTruthy();
+    // A Reconnect button only for banks that need one: amber ahead of time, red once stopped.
+    expect(screen.getByLabelText('Reconnect Soon')).toBeTruthy();
+    expect(screen.getByLabelText('Reconnect Tomorrow')).toBeTruthy();
+    expect(screen.getByLabelText('Reconnect Expired now')).toBeTruthy();
+    expect(screen.queryByLabelText('Reconnect Later')).toBeNull();
+    expect(screen.queryByLabelText('Reconnect Never')).toBeNull();
+  });
+  it('says when Endute reports a bank has stopped, with whatever date it knows', async () => {
+    live([
+      account('A', { consent_renewal_due: '2027-03-01', connection_status: 'expired', connection_expires_at: '2026-12-18T00:00:00Z' }),
+      account('B', { connection_status: 'suspended', last_synced_at: '2026-12-15T10:00:00Z' }),
+      account('C', { connection_status: 'suspended' }),
+    ]);
+    await open();
+    expect(screen.getByText('Not updating since 18 Dec')).toBeTruthy();
+    expect(screen.getByText('Not updating since 15 Dec')).toBeTruthy();
+    expect(screen.getByText('Not updating')).toBeTruthy();
+  });
+  it('shows one Reconnect button for a bank with two accounts, using the earliest date', async () => {
+    live([
+      { ...account('a1', { consent_renewal_due: '2026-12-28' }), institution: 'Lloyds' },
+      { ...account('a2', { consent_renewal_due: '2026-12-26' }), institution: 'Lloyds' },
+    ]);
+    await open();
+    expect(screen.getAllByLabelText('Reconnect Lloyds')).toHaveLength(1);
+    expect(screen.getAllByText('Reconnect in 5 days')).toHaveLength(2); // 26 Dec, for both accounts
+  });
+  it('shows a stopped bank once, however many accounts, using the stopped account\'s own date', async () => {
+    live([
+      { ...account('a1', { consent_renewal_due: '2027-03-01' }), institution: 'Lloyds' },
+      { ...account('a2', { consent_renewal_due: '2027-03-01', connection_status: 'expired', connection_expires_at: '2026-12-19T00:00:00Z' }), institution: 'Lloyds' },
+      { ...account('a3', { consent_renewal_due: '2027-03-01', connection_status: 'suspended', connection_expires_at: '2026-12-01T00:00:00Z' }), institution: 'Lloyds' },
+    ]);
+    await open();
+    expect(screen.getAllByLabelText('Reconnect Lloyds now')).toHaveLength(1);
+    expect(screen.getAllByText('Not updating since 19 Dec')).toHaveLength(3);
+  });
+  it('reconnects through Endute, syncs, then confirms and settles down', async () => {
+    const f = live([account('Lloyds', { consent_renewal_due: '2026-12-25T00:00:00Z' })]);
+    const timers = jest.spyOn(global, 'setTimeout');
+    await open();
+    mockOpenBrowser.mockImplementation(async () => {
+      // Endute moves the date on while the browser is open; the sync after it reads that.
+      f.tables.accounts = { data: Object.assign([account('Lloyds', { consent_renewal_due: '2027-03-21T00:00:00Z' })], { last_synced_at: '2026-12-21T10:00:00Z' }) };
+    });
+    await fireEvent.press(screen.getByLabelText('Reconnect Lloyds'));
+    await flush();
+    expect(mockOpenBrowser).toHaveBeenCalledWith('https://endute.com/connect');
+    expect(f.invoke).toHaveBeenCalledWith('sync', { body: { source: 'app' } });
+    expect(screen.getByText('Lloyds reconnected')).toBeTruthy();
+    expect(screen.getByText('Reconnected · catching up on missed days')).toBeTruthy();
+    const settle = timers.mock.calls.find((c) => c[1] === 8000)![0] as () => void;
+    await act(async () => { settle(); });
+    expect(screen.queryByText('Lloyds reconnected')).toBeNull();
+    expect(screen.getByText('Connected · next check 21 Mar')).toBeTruthy();
+  });
+  it('does not confirm when the bank is still not reconnected', async () => {
+    live([account('Lloyds', { consent_renewal_due: '2026-12-25T00:00:00Z' })]);
+    await open();
+    await fireEvent.press(screen.getByLabelText('Reconnect Lloyds'));
+    await flush();
+    expect(mockOpenBrowser).toHaveBeenCalled();
+    expect(screen.queryByText('Lloyds reconnected')).toBeNull();
+    expect(screen.getByText('Reconnect in 4 days')).toBeTruthy();
   });
   it('syncs, shows progress and errors', async () => {
     const f = live();
@@ -292,6 +358,16 @@ describe('Settings: alerts', () => {
     await fireEvent(over, 'valueChange', false);
     await flush();
     expect(r.store().settings).toMatchObject({ notify_warning: false, notify_over: false });
+  });
+  it('turns bank reconnect reminders off and on (they start on)', async () => {
+    const r = await open();
+    expect(r.store().settings.notify_reconnect).toBe(true);
+    await fireEvent(screen.getByLabelText('Bank reconnect reminders'), 'valueChange', false);
+    await flush();
+    expect(r.store().settings.notify_reconnect).toBe(false);
+    await fireEvent(screen.getByLabelText('Bank reconnect reminders'), 'valueChange', true);
+    await flush();
+    expect(r.store().settings.notify_reconnect).toBe(true);
   });
 });
 

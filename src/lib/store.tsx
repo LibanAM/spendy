@@ -17,7 +17,7 @@ import { supabase } from './supabase';
 import type { Account, Category, DataSource, Rule, Settings, Transaction } from './types';
 
 const LOCAL_KEY = 'spendy/local-v1';
-const DEFAULT_SETTINGS: Settings = { warn_at: 0.8, notify_warning: true, notify_over: true };
+const DEFAULT_SETTINGS: Settings = { warn_at: 0.8, notify_warning: true, notify_over: true, notify_reconnect: true };
 
 interface LocalState {
   categories: Category[];
@@ -88,7 +88,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     const txns = buildSampleTransactions().map((t) => ({ ...t, ...l.overrides[t.id] }));
     setCategories(l.categories);
     setRules(l.rules);
-    setSettings(l.settings);
+    setSettings({ ...DEFAULT_SETTINGS, ...l.settings }); // saved before a setting existed: it takes its default
     setRecurring(l.recurring);
     setAccounts(SAMPLE_ACCOUNTS);
     setTransactions(txns);
@@ -132,7 +132,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     setAccounts((a.data ?? []).map((x) => ({ ...x, balance: x.balance == null ? null : Number(x.balance) })));
     setRules(r.data ?? []);
     setRecurring((rp.data ?? []).map((x) => ({ ...x, amount: x.amount == null ? null : Number(x.amount) })));
-    if (s.data) setSettings({ warn_at: Number(s.data.warn_at), notify_warning: s.data.notify_warning, notify_over: s.data.notify_over });
+    if (s.data) setSettings({ warn_at: Number(s.data.warn_at), notify_warning: s.data.notify_warning, notify_over: s.data.notify_over, notify_reconnect: s.data.notify_reconnect ?? true });
     setLastSync(run.data?.last_synced_at ?? null);
   }, []);
 

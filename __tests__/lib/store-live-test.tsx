@@ -45,7 +45,7 @@ describe('store in live mode', () => {
     expect(s.transactions[0].amount).toBe(-4.5);
     expect(s.accounts.map((a) => a.balance)).toEqual([12.3, null]);
     expect(s.rules).toHaveLength(1);
-    expect(s.settings).toEqual({ warn_at: 0.7, notify_warning: false, notify_over: true });
+    expect(s.settings).toEqual({ warn_at: 0.7, notify_warning: false, notify_over: true, notify_reconnect: true });
     expect(s.lastSync).toBe('2026-12-20T10:00:00Z');
   });
 
@@ -59,6 +59,13 @@ describe('store in live mode', () => {
     expect(store().rules).toEqual([]);
     expect(store().settings.warn_at).toBe(0.8);
     expect(store().lastSync).toBeNull();
+  });
+
+  it('reads the reconnect reminders switch, on unless it was turned off', async () => {
+    mockFake.tables.settings = { data: { warn_at: '0.8', notify_warning: true, notify_over: true, notify_reconnect: false } };
+    const { store } = await renderStore();
+    await flush();
+    expect(store().settings.notify_reconnect).toBe(false);
   });
 
   it('shows the first load error', async () => {

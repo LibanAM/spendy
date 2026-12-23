@@ -5,10 +5,10 @@ import { addDays, addMonths, monthStart, todayLondon, weekStart } from '@shared/
 import type { Account, Transaction } from './types';
 
 export const SAMPLE_ACCOUNTS: Account[] = [
-  { id: 'acc_lloyds', institution: 'Lloyds', name: 'Classic current account', account_type: 'current', masked_identifier: '••4821', balance: 1843.22, last_synced_at: null, consent_renewal_due: null },
-  { id: 'acc_monzo', institution: 'Monzo', name: 'Personal account', account_type: 'current', masked_identifier: '••1190', balance: 312.5, last_synced_at: null, consent_renewal_due: null },
-  { id: 'acc_revolut', institution: 'Revolut', name: 'GBP account', account_type: 'current', masked_identifier: '••7733', balance: 96.1, last_synced_at: null, consent_renewal_due: null },
-  { id: 'acc_amex', institution: 'American Express', name: 'Amex card', account_type: 'credit_card', masked_identifier: '••1005', balance: -427.8, last_synced_at: null, consent_renewal_due: null },
+  { id: 'acc_lloyds', institution: 'Lloyds', name: 'Classic current account', account_type: 'current', masked_identifier: '••4821', balance: 1843.22, last_synced_at: null, consent_renewal_due: null, connection_status: null, connection_expires_at: null },
+  { id: 'acc_monzo', institution: 'Monzo', name: 'Personal account', account_type: 'current', masked_identifier: '••1190', balance: 312.5, last_synced_at: null, consent_renewal_due: null, connection_status: null, connection_expires_at: null },
+  { id: 'acc_revolut', institution: 'Revolut', name: 'GBP account', account_type: 'current', masked_identifier: '••7733', balance: 96.1, last_synced_at: null, consent_renewal_due: null, connection_status: null, connection_expires_at: null },
+  { id: 'acc_amex', institution: 'American Express', name: 'Amex card', account_type: 'credit_card', masked_identifier: '••1005', balance: -427.8, last_synced_at: null, consent_renewal_due: null, connection_status: null, connection_expires_at: null },
 ];
 
 type Seed = [dayOffset: number, account: string, merchant: string, amount: number, category: string, domain?: string];
