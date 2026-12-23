@@ -255,6 +255,16 @@ describe('upgrading older saved data', () => {
     const second = await renderStore();
     await flush();
     expect(second.store().categories.filter((c) => c.id === 'car')).toEqual([expect.objectContaining({ name: 'My motor', monthly_budget: 99 })]);
+    await second.unmount();
+
+    // No Transport to put it after: nothing is added.
+    await AsyncStorage.setItem(
+      LOCAL_KEY,
+      JSON.stringify({ categories: [{ id: 'bills', name: 'Bills', emoji: '💡', color: '#B3A6E0', monthly_budget: 5, spread_monthly: true, sort: 0, builtin: true }] }),
+    );
+    const third = await renderStore();
+    await flush();
+    expect(third.store().categories.map((c) => c.id)).toEqual(['bills']);
   });
 });
 
