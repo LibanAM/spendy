@@ -1,4 +1,4 @@
-import { makeQuery } from '../helpers';
+import { makeQuery, memoryDb } from '../helpers';
 
 type Result = { data?: unknown; error?: { message: string } | null };
 type Handler = (req: unknown) => Promise<Response>;
@@ -167,7 +167,101 @@ describe('fetching and saving transactions', () => {
     script.rules = [{ data: null }];
     script.categories = [{ data: null }];
     script.transactions = [{ data: null }, { data: null }, { data: null }, { data: null }, { data: null }];
+    script.pending_choices = [{ data: null }];
     expect((await run()).status).toBe(200);
+  });
+});
+
+describe('pending payments', () => {
+  let tables: Record<string, Record<string, any>[]>;
+  let day: string;
+  const pending = (id: string, over: Record<string, unknown> = {}) => etxn(id, { booking_date: '2026-12-21', amount: '-600.00', description: 'ADMIRAL', enrichment: { merchant_name: 'Admiral' }, pending: true, ...over });
+  const cleared = (id: string, over: Record<string, unknown> = {}) => pending(id, { booking_date: '2026-12-22', description: 'ADMIRAL INS CARDIFF', pending: false, ...over });
+  const syncWith = async (...txns: object[]) => {
+    mockEndute.transactions.mockResolvedValue(txns);
+    const r = await run();
+    expect(r.body.error).toBeUndefined();
+    return r.body;
+  };
+  const held = (id: string) => tables.transactions.find((t) => t.id === id);
+  /** What the app does when you change something on a payment. */
+  const choose = (id: string, values: object) => Object.assign(held(id)!, values);
+
+  beforeEach(() => {
+    day = '2026-12-21';
+    (Date.now as jest.Mock).mockImplementation(() => Date.parse(`${day}T12:00:00Z`));
+    tables = { categories: [{ id: 'car', user_id: 'owner', name: 'Car' }, { id: 'bills', user_id: 'owner', name: 'Bills' }], transactions: [] };
+    (globalThis as any).__db = memoryDb(tables, { pending_choices: () => ({ gone_at: new Date(Date.now()).toISOString() }) });
+    mockEndute.accounts.mockResolvedValue([acct('a1')]);
+  });
+
+  it('keeps a spread and a category while it is pending, then moves them to the final payment, even one that comes late', async () => {
+    const other = cleared('other', { description: 'TV LICENCE', enrichment: { merchant_name: 'TV Licensing' }, amount: '-174.50' });
+    await syncWith(pending('p'), other);
+    choose('p', { spread_months: 12, category_id: 'car', category_locked: true });
+    choose('other', { spread_months: 6 });
+
+    expect((await syncWith(pending('p'), other)).newTransactions).toBe(0); // still pending: the same row, untouched
+    expect(held('p')).toMatchObject({ pending: true, spread_months: 12, category_id: 'car', category_locked: true });
+
+    day = '2026-12-23';
+    await syncWith(other); // off the pending list, final payment not here yet
+    expect(held('p')).toBeUndefined();
+    expect(tables.pending_choices).toHaveLength(1);
+
+    day = '2026-12-24';
+    expect((await syncWith(cleared('final'), other)).newTransactions).toBe(1);
+    expect(held('final')).toMatchObject({ pending: false, booking_date: '2026-12-22', amount: -600, spread_months: 12, category_id: 'car', category_locked: true });
+    expect(held('other')!.spread_months).toBe(6); // the one next to it keeps its own
+    expect(tables.pending_choices).toHaveLength(0);
+
+    await syncWith(cleared('final'), other);
+    expect(held('final')).toMatchObject({ spread_months: 12, category_id: 'car' });
+  });
+
+  it('swaps one you had not touched for its final version, with nothing kept', async () => {
+    await syncWith(pending('p'));
+    await syncWith(cleared('final'));
+    expect(tables.transactions.map((t) => t.id)).toEqual(['final']);
+    expect(held('final')!.spread_months).toBeUndefined();
+    expect(tables.pending_choices).toHaveLength(0);
+  });
+
+  it('keeps a payment marked as a transfer by hand', async () => {
+    await syncWith(pending('p'));
+    choose('p', { is_transfer: true, transfer_locked: true, category_id: 'transfer', category_locked: true });
+    await syncWith(cleared('final'));
+    expect(held('final')).toMatchObject({ is_transfer: true, transfer_locked: true, category_id: 'transfer', spread_months: null });
+  });
+
+  it('forgets choices after 10 days when the bank dropped the payment', async () => {
+    await syncWith(pending('p'));
+    choose('p', { spread_months: 12 });
+    await syncWith();
+    expect(tables.pending_choices).toHaveLength(1);
+    day = '2027-01-01';
+    await syncWith(cleared('another', { booking_date: '2026-12-31' }));
+    expect(held('another')!.spread_months).toBeUndefined();
+    expect(tables.pending_choices).toHaveLength(0);
+  });
+
+  it('does not bring back a category you deleted while it was clearing', async () => {
+    await syncWith(pending('p'));
+    choose('p', { spread_months: 3, category_id: 'pets', category_locked: true });
+    await syncWith(cleared('final'));
+    expect(held('final')).toMatchObject({ spread_months: 3, category_id: 'bills', category_locked: false });
+  });
+
+  it.each([
+    ['reading pending payments', [{ data: null }, { error: { message: 'boom' } }], []],
+    ['keeping choices on pending payments', [{ data: null }, { data: [{ id: 'p', spread_months: 12 }] }], [{ data: null }, { error: { message: 'boom' } }]],
+    ['removing cleared pending payments', [{ data: null }, { data: [{ id: 'p' }] }, { error: { message: 'boom' } }], []],
+  ])('fails the run, saying so, when %s goes wrong', async (what, transactions, pending_choices) => {
+    installDb();
+    script.transactions = transactions as Result[];
+    if (pending_choices.length) script.pending_choices = pending_choices as Result[];
+    expect((await run()).body.error).toBe(`${what}: boom`);
+    expect(calls('transactions', 'upsert')).toHaveLength(0);
   });
 });
 

@@ -1,7 +1,8 @@
 // Bank sync: runs every 4 hours (pg_cron), on an Endute webhook, or when you
 // tap "Sync now" in the app. Steps:
 //   1. fetch accounts and balances
-//   2. fetch new transactions (and replace pending ones), then bring in older
+//   2. fetch new transactions, swap pending ones that have cleared for their final
+//      version (keeping what you chose by hand on them), then bring in older
 //      history the bank holds that we haven't saved yet, a few months at a time
 //   3. categorise them (your rules → UK merchants → Endute's category)
 //   4. mark transfers between your own accounts
@@ -17,6 +18,7 @@ import { categorise, type Rule } from '../_shared/categorise.ts';
 import { enduteClient, type EnduteAccount, type EnduteConnection, type EnduteTransaction } from '../_shared/endute.ts';
 import { domainsToLookUp, fetchLogo, MAX_LOOKUPS_PER_SYNC, RETRY_MISSING_DAYS, SUSPICIOUS_MISSES, type LogoRow } from '../_shared/logos.ts';
 import { fetchAll } from '../_shared/paged.ts';
+import { CLEARS_WITHIN_DAYS, matchCleared, type PendingChoice } from '../_shared/pending.ts';
 import { banksFrom, connectionFor, dueReminders, inDaytime, reminderMessage } from '../_shared/reconnect.ts';
 import { addDays, londonHour, monthStart, todayLondon } from '../_shared/week.ts';
 
@@ -112,6 +114,8 @@ export async function sync(db: SupabaseClient, userId: string) {
 
   // 2–3. Transactions per account.
   let newTransactions = 0;
+  // Choices whose final payment never came: the bank dropped it.
+  await db.from('pending_choices').delete().lt('gone_at', new Date(Date.now() - CLEARS_WITHIN_DAYS * 86400_000).toISOString());
   for (const a of accounts) {
     const { data: latest } = await db
       .from('transactions')
@@ -124,9 +128,8 @@ export async function sync(db: SupabaseClient, userId: string) {
     const from = latest ? addDays(latest.booking_date, -OVERLAP_DAYS) : addDays(today, -FIRST_SYNC_DAYS);
     const txns = await endute.transactions(a.id, from);
 
-    // Pending items are a snapshot: drop the ones we hold and store the new set.
-    await db.from('transactions').delete().eq('account_id', a.id).eq('pending', true);
-    newTransactions += await saveTransactions(db, userId, a.id, txns, (rules ?? []) as Rule[], known);
+    const choices = await removeGonePending(db, userId, a.id, txns, known);
+    newTransactions += await saveTransactions(db, userId, a.id, txns, (rules ?? []) as Rule[], known, choices);
   }
 
   // 2b. Older history the bank holds that we haven't saved yet.
@@ -163,23 +166,59 @@ export async function sync(db: SupabaseClient, userId: string) {
 }
 
 /**
- * Saves payments from the bank. Ones we already hold keep the category and transfer
- * choices you made by hand; new ones are categorised by your rules, then the usual
- * guesses. Returns how many were new.
+ * The bank's pending list is a snapshot. A payment leaves it when it clears or is
+ * dropped, and the final version of one that cleared arrives as a new payment, in
+ * the same sync or a later one. This removes the ones that have left, first putting
+ * aside anything you had chosen by hand on them. Returns every choice still waiting
+ * for its final payment, for saveTransactions to move across.
  */
-async function saveTransactions(db: SupabaseClient, userId: string, accountId: string, txns: EnduteTransaction[], rules: Rule[], known: Set<string>) {
-  let added = 0;
+async function removeGonePending(db: SupabaseClient, userId: string, accountId: string, txns: EnduteTransaction[], known: Set<string>): Promise<PendingChoice[]> {
+  const { data: held, error } = await db
+    .from('transactions')
+    .select('id, account_id, booking_date, amount, description, counterparty, merchant_name, category_id, category_locked, is_transfer, transfer_locked, spread_months')
+    .eq('account_id', accountId)
+    .eq('pending', true);
+  if (error) throw new Error(`reading pending payments: ${error.message}`);
+  const listed = new Set(txns.map((t) => t.id));
+  const gone = (held ?? []).filter((t) => !listed.has(t.id));
+  const chosen = gone.filter((t) => t.category_locked || t.transfer_locked || t.spread_months);
+  if (chosen.length) {
+    const { error } = await db.from('pending_choices').upsert(chosen.map((t) => ({ ...t, user_id: userId })));
+    if (error) throw new Error(`keeping choices on pending payments: ${error.message}`);
+  }
+  if (gone.length) {
+    const { error } = await db.from('transactions').delete().in('id', gone.map((t) => t.id));
+    if (error) throw new Error(`removing cleared pending payments: ${error.message}`);
+  }
+
+  const { data: waiting } = await db.from('pending_choices').select('*').eq('account_id', accountId);
+  return (waiting ?? []).map((w) => ({
+    ...w,
+    amount: Number(w.amount),
+    category_locked: w.category_locked && known.has(w.category_id), // unless you've deleted that category since
+    just_gone: chosen.some((t) => t.id === w.id),
+  }));
+}
+
+/**
+ * Saves payments from the bank. Ones we already hold keep the category and transfer
+ * choices you made by hand, and one that turns out to be a pending payment, now
+ * cleared, takes over the choices you made on that. The rest are categorised by your
+ * rules, then the usual guesses. Returns how many were new.
+ */
+async function saveTransactions(db: SupabaseClient, userId: string, accountId: string, txns: EnduteTransaction[], rules: Rule[], known: Set<string>, choices: PendingChoice[] = []) {
   const prior = new Map<string, { id: string; category_locked: boolean; transfer_locked: boolean; category_id: string; is_transfer: boolean }>();
   const ids = txns.map((t) => t.id);
   for (let i = 0; i < ids.length; i += LOOKUP_BATCH) {
     const { data: existing } = await db.from('transactions').select('id, category_locked, transfer_locked, category_id, is_transfer').in('id', ids.slice(i, i + LOOKUP_BATCH));
     for (const e of existing ?? []) prior.set(e.id, e);
   }
+  const arrivals = txns.filter((t) => !prior.has(t.id));
+  const moved = matchCleared(choices, arrivals.map((t) => ({ ...t, amount: Number(t.amount), merchant_name: t.enrichment?.merchant_name ?? null })));
 
   const rows = txns.map((t) => {
     const amount = Number(t.amount);
-    const old = prior.get(t.id);
-    if (!old) added++;
+    const old = prior.get(t.id) ?? moved.get(t.id);
     const category_id = old?.category_locked
       ? old.category_id
       : categorise(
@@ -217,11 +256,19 @@ async function saveTransactions(db: SupabaseClient, userId: string, accountId: s
       transfer_locked: old?.transfer_locked ?? false,
     };
   });
-  for (let i = 0; i < rows.length; i += 500) {
-    const { error } = await db.from('transactions').upsert(rows.slice(i, i + 500));
+  // Payments we already hold keep their spread because it isn't sent. One that takes
+  // over a choice has to set it, so those go in a request of their own: a column that
+  // any row in a request names is written for every row in it.
+  const batches: object[][] = [];
+  const plain = rows.filter((r) => !moved.has(r.id));
+  for (let i = 0; i < plain.length; i += 500) batches.push(plain.slice(i, i + 500));
+  if (moved.size) batches.push(rows.filter((r) => moved.has(r.id)).map((r) => ({ ...r, spread_months: moved.get(r.id)!.spread_months })));
+  for (const batch of batches) {
+    const { error } = await db.from('transactions').upsert(batch);
     if (error) throw new Error(`saving transactions: ${error.message}`);
   }
-  return added;
+  if (moved.size) await db.from('pending_choices').delete().in('id', [...moved.values()].map((c) => c.id));
+  return arrivals.length;
 }
 
 /**
