@@ -125,4 +125,65 @@ describe('demo mode', () => {
     await flush();
     expect(store().source).toBe('sample');
   });
+
+  it('keeps trying to tell the backend when the first attempt fails', async () => {
+    const orig = mockFake.client.from;
+    mockFake.client.from = (t: string) => {
+      const q = orig(t);
+      return t === 'settings' ? new Proxy(q, { get: (target, p) => (p === 'upsert' ? () => Promise.resolve({ error: { message: 'offline' } }) : target[p]) }) : q;
+    };
+    const first = await renderStore();
+    await flush();
+    await act(async () => { await first.store().setDemo(true); });
+    await flush();
+    await first.unmount();
+    // Next launch: demo is still on and the backend still doesn't know, so it tries again, and this time it works.
+    seed();
+    const second = await renderStore();
+    await flush();
+    expect(second.store().demo).toBe(true);
+    expect(settingsWrites().map((l) => l[2])).toEqual([{ user_id: 'user-1', demo_mode: true }]);
+  });
+
+  it('ignores a load that finishes after demo mode was switched on', async () => {
+    const orig = mockFake.client.from;
+    mockFake.client.from = (t: string) => {
+      const q = orig(t);
+      if (t !== 'categories') return q;
+      // Every step of the query returns a version that answers 60ms late.
+      const slow = (inner: any): any =>
+        new Proxy(inner, {
+          get: (target, p) => {
+            if (p === 'then') return (res: (v: unknown) => unknown, rej: (e: unknown) => unknown) => new Promise((r) => setTimeout(r, 60)).then(() => target.then(res, rej));
+            return (...a: unknown[]) => slow(target[p](...a));
+          },
+        });
+      return slow(q);
+    };
+    const { store } = await renderStore();
+    await flush(); // the real load has started and is waiting
+    await act(async () => { await store().setDemo(true); });
+    await act(async () => { await new Promise((r) => setTimeout(r, 120)); });
+    expect(store().ready).toBe(true);
+    expect(store().source).toBe('sample');
+    expect(store().transactions.some((t) => t.merchant === 'Real Cafe')).toBe(false);
+  });
+
+  it('carries on without demo mode if the saved flag cannot be read', async () => {
+    jest.spyOn(AsyncStorage, 'getItem').mockRejectedValueOnce(new Error('disk full'));
+    const { store } = await renderStore();
+    await flush();
+    expect(store().demo).toBe(false);
+    expect(store().ready).toBe(true);
+    expect(store().source).toBe('live');
+  });
+
+  it('only uses the newest of two loads at once', async () => {
+    await AsyncStorage.setItem(DEMO_KEY, 'true');
+    const { store } = await renderStore();
+    await flush();
+    await act(async () => { await Promise.all([store().refresh(), store().refresh()]); });
+    expect(store().error).toBeNull();
+    expect(store().transactions.length).toBeGreaterThan(50);
+  });
 });

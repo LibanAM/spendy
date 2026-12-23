@@ -87,6 +87,10 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [demoChecked, setDemoChecked] = useState(false);
   // What the backend last said demo_mode was (null: not known yet).
   const serverDemo = useRef<boolean | null>(null);
+  // A load that finishes after a newer one started, or after demo mode was switched on,
+  // is dropped, so real data can never land on screen in demo mode.
+  const loadId = useRef(0);
+  const demoNow = useRef(false);
   const [loadedAt, setLoadedAt] = useState(0); // bumps after each live load, so the effect below sees serverDemo
   const local = useRef<LocalState>({ categories: DEFAULT_CATEGORIES, rules: [], settings: DEFAULT_SETTINGS, overrides: {}, recurring: [] });
 
@@ -94,8 +98,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 
   // ---------- loading ----------
 
-  const loadSample = useCallback(async () => {
+  const loadSample = useCallback(async (stale: () => boolean) => {
     const raw = await AsyncStorage.getItem(LOCAL_KEY);
+    if (stale()) return;
     if (raw) local.current = upgradeLocal({ ...local.current, ...JSON.parse(raw) });
     const l = local.current;
     const txns = buildSampleTransactions().map((t) => ({ ...t, ...l.overrides[t.id] }));
@@ -108,7 +113,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     setLastSync(null);
   }, []);
 
-  const loadLive = useCallback(async (db: SupabaseClient) => {
+  const loadLive = useCallback(async (db: SupabaseClient, stale: () => boolean) => {
     // Six calendar months: enough for the monthly trend charts.
     const since = monthStart(addMonths(todayLondon(), -5));
     const [c, t, a, r, s, run, rp] = await Promise.all([
@@ -125,6 +130,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       db.from('accounts').select('last_synced_at').order('last_synced_at', { ascending: false }).limit(1).maybeSingle(),
       db.from('recurring_payments').select('key, name, category_id, cadence, amount, next_date, enabled, amount_mode, manual'),
     ]);
+    if (stale()) return;
     const err = c.error ?? t.error ?? a.error ?? r.error ?? s.error ?? rp.error;
     if (err) throw new Error(err.message);
     setCategories((c.data ?? []).map((x) => ({ ...x, monthly_budget: x.monthly_budget == null ? null : Number(x.monthly_budget) })));
@@ -152,10 +158,11 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 
   const refresh = useCallback(async () => {
     try {
+      const mine = ++loadId.current;
       if (supabase && userId && !demo) {
-        await loadLive(supabase);
+        await loadLive(supabase, () => mine !== loadId.current || demoNow.current);
         setLoadedAt((n) => n + 1);
-      } else await loadSample();
+      } else await loadSample(() => mine !== loadId.current);
       setError(null);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
@@ -165,7 +172,10 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   // Demo mode is remembered on the phone, so it is still on after a restart.
   useEffect(() => {
     AsyncStorage.getItem(DEMO_KEY)
-      .then((v) => setDemoState(v === 'true'))
+      .then((v) => {
+        demoNow.current = v === 'true';
+        setDemoState(demoNow.current);
+      })
       .catch(() => {})
       .finally(() => setDemoChecked(true));
   }, []);
@@ -367,6 +377,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       setTransactions([]);
       setAccounts([]);
     }
+    demoNow.current = on;
     setDemoState(on);
     await AsyncStorage.setItem(DEMO_KEY, String(on));
   }, []);
