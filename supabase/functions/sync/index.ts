@@ -46,10 +46,19 @@ Deno.serve(async (req) => {
   }
 });
 
+/** Compares two secrets in constant time (hashes first, so length doesn't leak either). */
+async function sameSecret(a: string, b: string): Promise<boolean> {
+  const enc = new TextEncoder();
+  const [x, y] = await Promise.all([a, b].map(async (v) => new Uint8Array(await crypto.subtle.digest('SHA-256', enc.encode(v)))));
+  let diff = 0;
+  for (let i = 0; i < x.length; i++) diff |= x[i] ^ y[i];
+  return diff === 0;
+}
+
 /** Returns null when the caller may run the sync, else a plain reason. */
 async function checkCaller(req: Request, db: SupabaseClient): Promise<string | null> {
   const secret = req.headers.get('x-sync-secret');
-  if (secret) return SYNC_SECRET && secret === SYNC_SECRET ? null : 'The sync secret does not match SYNC_SECRET.';
+  if (secret) return SYNC_SECRET && (await sameSecret(secret, SYNC_SECRET)) ? null : 'The sync secret does not match SYNC_SECRET.';
   // "Sync now" from the app: a signed-in user's token, and only the owner.
   const token = req.headers.get('Authorization')?.replace(/^Bearer\s+/i, '');
   if (!token) return 'Not signed in.';
