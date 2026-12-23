@@ -2,8 +2,9 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Switch, View } from 'react-native';
 
-import { Button, Card, EmojiBadge, Num, SectionTitle, Txt } from '@/components/ui';
+import { Button, Card, EmojiBadge, MerchantTile, Num, SectionTitle, Txt } from '@/components/ui';
 import { Radius, Space } from '@/constants/theme';
+import { useLogo } from '@/hooks/use-logo';
 import { useColours } from '@/hooks/use-theme';
 import { SYSTEM_CATEGORIES } from '@/lib/categories';
 import { dayLabel, signedMoney } from '@/lib/money';
@@ -15,9 +16,11 @@ export default function TransactionSheet() {
   const { transactions, categories, accounts, recategorise, setTransfer } = useStore();
   const t = transactions.find((x) => x.id === id);
   const [remember, setRemember] = useState(true);
+  const logo = useLogo(t?.brand_domain);
   if (!t) return <Txt style={{ padding: Space.xl }}>Transaction not found.</Txt>;
   const acct = accounts.find((a) => a.id === t.account_id);
   const choices = [...categories].sort((a, b) => a.sort - b.sort);
+  const own = choices.find((x) => x.id === t.category_id) ?? SYSTEM_CATEGORIES[t.category_id];
 
   const pick = async (categoryId: string) => {
     await recategorise(t.id, categoryId, remember);
@@ -27,7 +30,13 @@ export default function TransactionSheet() {
   return (
     <ScrollView style={{ backgroundColor: c.ground }} contentContainerStyle={{ padding: Space.xl, paddingBottom: 60 }}>
       <View style={{ alignItems: 'center', gap: 2, marginBottom: Space.lg }}>
+        {logo && own && (
+          <View style={{ marginBottom: Space.md }}>
+            <MerchantTile logo={logo} emoji={own.emoji} colour={own.color} size={72} />
+          </View>
+        )}
         <Txt size={20} weight="semibold" style={{ textAlign: 'center' }}>{t.merchant}</Txt>
+        {logo && <Txt tone="faint" size={12}>{t.brand_domain}</Txt>}
         <Num size={34} tone={t.amount > 0 ? 'accent' : 'default'}>{signedMoney(t.amount)}</Num>
         <Txt tone="muted" size={13}>
           {[dayLabel(t.booking_date), acct ? `${acct.institution} ${acct.masked_identifier ?? ''}` : null, t.pending ? 'Pending' : null].filter(Boolean).join(' · ')}

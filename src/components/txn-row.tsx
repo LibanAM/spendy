@@ -3,12 +3,13 @@ import { memo, useMemo } from 'react';
 import { StyleSheet, View } from 'react-native';
 
 import { Space } from '@/constants/theme';
+import { useLogo } from '@/hooks/use-logo';
 import { SYSTEM_CATEGORIES } from '@/lib/categories';
 import { dayLabel, signedMoney } from '@/lib/money';
 import { useStore } from '@/lib/store';
 import type { Transaction } from '@/lib/types';
 
-import { EmojiBadge, Num, PressableScale, Txt } from './ui';
+import { MerchantTile, Num, PressableScale, Txt } from './ui';
 
 export interface CategoryLabel {
   name: string;
@@ -55,11 +56,12 @@ export const TxnRow = memo(function TxnRow({
   showDate?: boolean;
 }) {
   const muted = t.is_transfer;
+  const logo = useLogo(t.brand_domain);
   return (
     <PressableScale
       onPress={() => openTxn(t.id)}
       style={styles.row}>
-      <EmojiBadge emoji={cat.emoji} colour={cat.color} size={36} />
+      <MerchantTile logo={logo} emoji={cat.emoji} colour={cat.color} size={36} />
       <View style={{ flex: 1 }}>
         <Txt weight="medium" numberOfLines={1} tone={muted ? 'muted' : 'default'}>
           {t.merchant}
