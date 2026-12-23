@@ -5,13 +5,15 @@ import * as WebBrowser from 'expo-web-browser';
 import { useEffect, useState } from 'react';
 import { Alert, Pressable, ScrollView, StyleSheet, Switch, View } from 'react-native';
 
-import { daysBetween, todayLondon } from '@shared/week';
+import { todayLondon } from '@shared/week';
 
+import { BankStatusLabel, ReconnectButton, ReconnectedToast } from '@/components/reconnect';
 import { Button, Card, Divider, EmojiBadge, Num, SectionTitle, Txt } from '@/components/ui';
 import { Radius, Space } from '@/constants/theme';
 import { useColours, useIsDark } from '@/hooks/use-theme';
 import { LOCK_AFTER_OPTIONS, useLock } from '@/lib/app-lock';
 import { signInWithApple, signOut } from '@/lib/auth';
+import { bankStatuses } from '@/lib/banks';
 import { money } from '@/lib/money';
 import { enablePush, pushPermission, type PushState } from '@/lib/notifications';
 import { useStore } from '@/lib/store';
@@ -26,6 +28,22 @@ export default function Settings() {
   const [push, setPush] = useState<PushState>('undetermined');
   const [busy, setBusy] = useState(false);
   const lock = useLock();
+  // The bank you just came back from reconnecting, for a few seconds.
+  const [recent, setRecent] = useState<string | null>(null);
+  const banks = bankStatuses(accounts, todayLondon());
+  const reconnected = recent && banks.find((b) => b.institution === recent)?.kind === 'ok' ? recent : null;
+
+  useEffect(() => {
+    if (!recent) return;
+    const t = setTimeout(() => setRecent(null), 8000);
+    return () => clearTimeout(t);
+  }, [recent]);
+
+  const reconnect = async (institution: string) => {
+    await WebBrowser.openBrowserAsync(ENDUTE_PORTAL);
+    await syncNow(); // picks up the new renewal date and fills in the missed days
+    setRecent(institution);
+  };
 
   useEffect(() => {
     pushPermission().then(setPush).catch(() => {});
@@ -97,36 +115,39 @@ export default function Settings() {
         )}
       </Card>
 
+      {reconnected && <ReconnectedToast institution={reconnected} />}
       <SectionTitle right={<Pressable onPress={() => WebBrowser.openBrowserAsync(ENDUTE_PORTAL)}><Txt tone="accent" weight="semibold" size={13}>Link a bank</Txt></Pressable>}>
         Linked banks
       </SectionTitle>
       <Card>
         {accounts.map((a, i) => {
-          const due = a.consent_renewal_due ? daysBetween(todayLondon(), a.consent_renewal_due.slice(0, 10)) : null;
+          const bank = banks.find((b) => b.institution === a.institution)!;
+          const needsAction = bank.kind !== 'ok' && bank.firstAccountId === a.id;
           return (
             <View key={a.id}>
               {i > 0 && <Divider />}
-              <View style={styles.acct}>
-                <EmojiBadge emoji={a.account_type === 'credit_card' ? '💳' : '🏦'} colour={c.accent} size={38} />
-                <View style={{ flex: 1 }}>
-                  <Txt weight="medium">{a.institution}</Txt>
-                  <Txt size={12} tone="muted">
-                    {[a.name, a.masked_identifier].filter(Boolean).join(' ')}
-                  </Txt>
-                  {due != null && (
-                    <Txt size={12} tone={due <= 7 ? 'over' : 'faint'} weight={due <= 7 ? 'semibold' : 'regular'}>
-                      {due <= 0 ? 'Consent expired: reconnect in the Endute portal' : `Reconnect in ${due} days`}
-                    </Txt>
-                  )}
+              <View style={styles.bank}>
+                <View style={styles.bankRow}>
+                  <EmojiBadge emoji={a.account_type === 'credit_card' ? '💳' : '🏦'} colour={c.accent} size={38} />
+                  <View style={{ flex: 1, gap: 6 }}>
+                    <View>
+                      <Txt weight="medium">{a.institution}</Txt>
+                      <Txt size={12} tone="muted">
+                        {[a.name, a.masked_identifier].filter(Boolean).join(' ')}
+                      </Txt>
+                    </View>
+                    <BankStatusLabel bank={bank} catchingUp={bank.institution === recent && bank.kind === 'ok'} />
+                  </View>
+                  {a.balance != null && <Num size={15} bold={false}>{money(a.balance)}</Num>}
                 </View>
-                {a.balance != null && <Num size={15} bold={false}>{money(a.balance)}</Num>}
+                {needsAction && <ReconnectButton bank={bank} onPress={() => reconnect(bank.institution)} />}
               </View>
             </View>
           );
         })}
       </Card>
       <Txt tone="faint" size={12} style={styles.note}>
-        Banks are linked once in the Endute portal (the bank’s own login page). The app never sees your bank password.
+        UK banks ask you to confirm access every 90 days. Tapping Reconnect opens Endute, where it takes about a minute and the bank’s own login page is used if needed. The app never sees your bank password.
         {lastSync ? ` Last synced ${new Date(lastSync).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' })}.` : ''}
       </Txt>
       <Button title={syncing ? 'Syncing…' : 'Sync now'} kind="secondary" disabled={syncing} onPress={syncNow} />
@@ -167,8 +188,18 @@ export default function Settings() {
           <Txt weight="medium" style={{ flex: 1 }}>Send over-budget alerts</Txt>
           <Switch value={settings.notify_over} onValueChange={(v) => updateSettings({ notify_over: v })} trackColor={{ true: c.accent }} />
         </View>
+        <Divider />
+        <View style={styles.setting}>
+          <View style={{ flex: 1 }}>
+            <Txt weight="medium">Bank reconnect reminders</Txt>
+            <Txt size={12} tone="muted">A notification 10, 3 and 1 days before a bank needs reconnecting, then when one stops updating and every 3 days until it is fixed.</Txt>
+          </View>
+          <Switch accessibilityLabel="Bank reconnect reminders" value={settings.notify_reconnect} onValueChange={(v) => updateSettings({ notify_reconnect: v })} trackColor={{ true: c.accent }} />
+        </View>
       </Card>
-      <Txt tone="faint" size={12} style={styles.note}>Alerts are about monthly budgets. Each one is sent once per category per month.</Txt>
+      <Txt tone="faint" size={12} style={styles.note}>
+        Budget alerts are about monthly budgets and are sent once per category per month. Reconnect reminders are sent in the daytime, never overnight.
+      </Txt>
 
       <SectionTitle>Privacy</SectionTitle>
       <Card>
@@ -261,6 +292,8 @@ function Stepper({ value, onChange }: { value: number; onChange: (v: number) => 
 
 const styles = StyleSheet.create({
   acct: { flexDirection: 'row', alignItems: 'center', gap: Space.md, padding: Space.lg },
+  bank: { padding: Space.lg, gap: Space.md },
+  bankRow: { flexDirection: 'row', alignItems: 'flex-start', gap: Space.md },
   setting: { flexDirection: 'row', alignItems: 'center', gap: Space.md, padding: Space.lg },
   note: { marginTop: Space.sm, marginBottom: Space.md, paddingHorizontal: 4 },
   stepper: { flexDirection: 'row', alignItems: 'center' },

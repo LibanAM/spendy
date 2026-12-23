@@ -131,7 +131,14 @@ describe('store in sample mode', () => {
     const { store } = await renderStore();
     await flush();
     await act(async () => { await store().updateSettings({ warn_at: 0.5 }); });
-    expect(store().settings).toEqual({ warn_at: 0.5, notify_warning: true, notify_over: true });
+    expect(store().settings).toEqual({ warn_at: 0.5, notify_warning: true, notify_over: true, notify_reconnect: true });
+  });
+
+  it('gives settings saved before the reconnect switch existed its default', async () => {
+    await AsyncStorage.setItem(LOCAL_KEY, JSON.stringify({ settings: { warn_at: 0.6, notify_warning: false, notify_over: true } }));
+    const { store } = await renderStore();
+    await flush();
+    expect(store().settings).toEqual({ warn_at: 0.6, notify_warning: false, notify_over: true, notify_reconnect: true });
   });
 
   it('saves what you say about repeating payments on the phone, replacing an earlier answer', async () => {

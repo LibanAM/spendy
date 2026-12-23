@@ -21,6 +21,11 @@ export function dayLabel(iso: string): string {
   return dayFmt.format(new Date(iso + 'T00:00:00Z'));
 }
 
+/** "28 Dec" */
+export function shortDate(iso: string): string {
+  return shortFmt.format(new Date(iso + 'T00:00:00Z'));
+}
+
 export function weekLabel(start: string, end: string): string {
   return `${shortFmt.format(new Date(start + 'T00:00:00Z'))} – ${shortFmt.format(new Date(end + 'T00:00:00Z'))}`;
 }
