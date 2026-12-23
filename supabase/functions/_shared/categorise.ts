@@ -1,9 +1,10 @@
 // Categorisation, shared by the app and the sync job.
 // Order (first match wins):
 //   1. the user's own rules (learned when they recategorise)
-//   2. Endute's enrichment category, mapped to ours
-//   3. built-in UK merchant keywords (for anything Endute couldn't label)
-//   4. the card's merchant category code, else 'other'
+//   2. the card's shop type code (merchant category code), when it names a clear kind of shop
+//   3. Endute's enrichment category, mapped to ours
+//   4. built-in UK merchant keywords (for anything Endute couldn't label)
+//   5. the card's shop type code again, for the broad ranges (any retail shop is Shopping), else 'other'
 
 export type CategoryId = string;
 
@@ -156,20 +157,51 @@ export function fromEnrichment(category: string | null | undefined): CategoryId 
   return ENRICHMENT_MAP[full] ?? ENRICHMENT_MAP[child] ?? ENRICHMENT_MAP[parent] ?? null;
 }
 
-// A few merchant category codes (ISO 18245) as a last hint.
-function fromMCC(mcc: string | null | undefined): CategoryId | null {
-  if (!mcc) return null;
-  const n = Number(mcc);
-  if (n === 5411 || n === 5422 || n === 5499) return 'groceries';
-  if (n >= 5811 && n <= 5814) return 'eating_out';
-  // Fuel, parking, car wash, tyres, parts and garages.
-  if (n === 5541 || n === 5542 || n === 5552 || n === 7523 || n === 7542 || n === 5532 || n === 5533 || n === 7538 || n === 7531 || n === 7549) return 'car';
-  if ((n >= 4111 && n <= 4131) || n === 4121) return 'transport';
-  if (n === 4900 || n === 4814 || n === 6300) return 'bills';
-  if (n === 5912 || (n >= 8011 && n <= 8099)) return 'health';
-  if (n === 7832 || n === 7922 || n === 7991 || n === 7996) return 'entertainment';
-  if (n >= 5300 && n <= 5999) return 'shopping';
+// Shop type codes (merchant category codes, ISO 18245): four digits the card network gives every shop.
+// Banks only fill them in for card payments, so they are often missing; the sort then carries on to the
+// later steps. Clear codes are trusted ahead of Endute's category and the keywords: the shop's own
+// code is more reliable than a guess from its name ("Uber Eats" is takeaway, not a taxi).
+const MCC_CLEAR: Record<CategoryId, Array<number | [number, number]>> = {
+  groceries: [5411, 5422, 5451, 5499],
+  eating_out: [5462, [5811, 5814]],
+  // Fuel, EV charging, parking, tolls, garages, tyres, parts, car wash and breakdown services.
+  car: [5532, 5533, 5541, 5542, 5552, 7523, 7531, 7538, 7542, 7549, 4784],
+  // Taxis, trains, buses, car hire and other getting-around services.
+  transport: [[4111, 4112], 4121, 4131, 4789, 7512],
+  // Only unambiguous bill codes. Insurance (6300) is left to the broad step so car insurance can still reach Car.
+  bills: [4814, 4900, 9311],
+  health: [5912, [8011, 8099]],
+  entertainment: [7832, 7922, 7929, [7932, 7933], [7991, 7994], 7996, 7998, 7999],
+  subscriptions: [7997],
+};
+
+// Codes that only hint at a group, used after the keywords have had their say.
+const MCC_BROAD: Record<CategoryId, Array<number | [number, number]>> = {
+  bills: [6300],
+  shopping: [[5200, 5261], [5300, 5999]],
+};
+
+function inTable(table: Record<CategoryId, Array<number | [number, number]>>, n: number): CategoryId | null {
+  for (const [cat, items] of Object.entries(table)) {
+    if (items.some((i) => (Array.isArray(i) ? n >= i[0] && n <= i[1] : n === i))) return cat;
+  }
   return null;
+}
+
+/** The shop type code as a number, or null when it is missing or not a four-digit code. */
+function parseMCC(mcc: string | null | undefined): number | null {
+  const s = (mcc ?? '').trim();
+  return /^\d{4}$/.test(s) ? Number(s) : null;
+}
+
+export function fromMCC(mcc: string | null | undefined): CategoryId | null {
+  const n = parseMCC(mcc);
+  return n === null ? null : inTable(MCC_CLEAR, n);
+}
+
+function fromMCCBroad(mcc: string | null | undefined): CategoryId | null {
+  const n = parseMCC(mcc);
+  return n === null ? null : inTable(MCC_BROAD, n);
 }
 
 export function haystack(t: CategorisableTxn): string {
@@ -213,18 +245,19 @@ function pick(t: CategorisableTxn, rules: Rule[], knownCategoryIds: Set<Category
   // Money in is never spending; it is shown for information only.
   if (t.amount > 0) return 'income';
 
-  // 2. Endute's own category, when it maps to one of ours.
+  // 2. The shop type code, when it names a clear kind of shop.
+  const clear = fromMCC(t.merchant_category_code);
+  if (clear) return clear;
+
+  // 3. Endute's own category, when it maps to one of ours.
   const e = fromEnrichment(t.enrichment_category);
   if (e) return e;
 
-  // 3. Built-in merchant keywords.
+  // 4. Built-in merchant keywords.
   for (const [cat, words] of Object.entries(MERCHANT_KEYWORDS)) {
     if (words.some((w) => startsWord(text, w))) return cat;
   }
 
-  // 4. The card's merchant category code.
-  const m = fromMCC(t.merchant_category_code);
-  if (m) return m;
-
-  return 'other';
+  // 5. The shop type code again, for broad ranges such as "any shop is Shopping".
+  return fromMCCBroad(t.merchant_category_code) ?? 'other';
 }
