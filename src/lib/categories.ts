@@ -6,12 +6,13 @@ export const DEFAULT_CATEGORIES: Category[] = [
   { id: 'groceries', name: 'Groceries', emoji: '🛒', color: '#7CC4B2', monthly_budget: 300, spread_monthly: false, sort: 0, builtin: true },
   { id: 'eating_out', name: 'Eating Out', emoji: '🍽️', color: '#F4A77E', monthly_budget: 300, spread_monthly: false, sort: 1, builtin: true },
   { id: 'transport', name: 'Transport', emoji: '🚌', color: '#8EB4E8', monthly_budget: 215, spread_monthly: false, sort: 2, builtin: true },
-  { id: 'bills', name: 'Bills', emoji: '💡', color: '#B3A6E0', monthly_budget: 975, spread_monthly: true, sort: 3, builtin: true },
-  { id: 'subscriptions', name: 'Subscriptions', emoji: '📺', color: '#D2A98C', monthly_budget: 52, spread_monthly: true, sort: 4, builtin: true },
-  { id: 'entertainment', name: 'Entertainment', emoji: '🎬', color: '#EBA0C6', monthly_budget: 110, spread_monthly: false, sort: 5, builtin: true },
-  { id: 'health', name: 'Health', emoji: '💊', color: '#B7D87C', monthly_budget: 65, spread_monthly: false, sort: 6, builtin: true },
-  { id: 'shopping', name: 'Shopping', emoji: '🛍️', color: '#EBCB6E', monthly_budget: 260, spread_monthly: false, sort: 7, builtin: true },
-  { id: 'other', name: 'Other', emoji: '📦', color: '#B5BAC2', monthly_budget: null, spread_monthly: false, sort: 8, builtin: true },
+  { id: 'car', name: 'Car', emoji: '🚗', color: '#E89C9C', monthly_budget: null, spread_monthly: false, sort: 3, builtin: true },
+  { id: 'bills', name: 'Bills', emoji: '💡', color: '#B3A6E0', monthly_budget: 975, spread_monthly: true, sort: 4, builtin: true },
+  { id: 'subscriptions', name: 'Subscriptions', emoji: '📺', color: '#D2A98C', monthly_budget: 52, spread_monthly: true, sort: 5, builtin: true },
+  { id: 'entertainment', name: 'Entertainment', emoji: '🎬', color: '#EBA0C6', monthly_budget: 110, spread_monthly: false, sort: 6, builtin: true },
+  { id: 'health', name: 'Health', emoji: '💊', color: '#B7D87C', monthly_budget: 65, spread_monthly: false, sort: 7, builtin: true },
+  { id: 'shopping', name: 'Shopping', emoji: '🛍️', color: '#EBCB6E', monthly_budget: 260, spread_monthly: false, sort: 8, builtin: true },
+  { id: 'other', name: 'Other', emoji: '📦', color: '#B5BAC2', monthly_budget: null, spread_monthly: false, sort: 9, builtin: true },
 ];
 
 /** The first design's colours and icons, so saved built-in categories can move to the new look. */
