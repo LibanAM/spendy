@@ -40,7 +40,7 @@ describe('Budgets screen', () => {
     expect(screen.getByText('Total monthly budget')).toBeTruthy();
     expect(screen.getByText('£2,277.00')).toBeTruthy();
     expect(screen.getByText('£42.00 spent this month')).toBeTruthy();
-    expect(screen.getByText('No budget')).toBeTruthy();
+    expect(screen.getAllByText('No budget').length).toBe(2);
     expect(screen.getByText(/a heads-up at 80%/)).toBeTruthy();
   });
   it('saves a changed budget when you finish typing', async () => {

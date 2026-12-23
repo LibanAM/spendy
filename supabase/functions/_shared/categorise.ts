@@ -24,6 +24,16 @@ export interface CategorisableTxn {
 
 // Starter list of common UK merchants and keywords (guess; extend as you go).
 const MERCHANT_KEYWORDS: Record<CategoryId, string[]> = {
+  // Car comes first so "Tesco Petrol" lands here, not in Groceries.
+  car: [
+    'petrol', 'diesel', 'fuel', 'filling station', 'shell', 'bp ', 'esso', 'texaco', 'jet ', 'gulf',
+    'murco', 'car insurance', 'motor insurance', 'vehicle insurance', 'hastings direct', 'esure',
+    'swiftcover', 'elephant insurance', 'the aa', 'aa breakdown', 'rac ', 'green flag', 'mot ',
+    'halfords', 'kwik fit', 'kwik-fit', 'national tyres', 'ats euromaster', 'euro car parts',
+    'car wash', 'dvla', 'vehicle tax', 'road tax', 'congestion charge', 'ulez', 'dart charge',
+    'parking', 'ringgo', 'paybyphone', 'justpark', 'ncp ', 'q-park', 'pod point', 'bp pulse',
+    'ionity', 'instavolt', 'gridserve', 'osprey charging', 'char.gy',
+  ],
   groceries: [
     'tesco', 'sainsbury', 'asda', 'morrisons', 'aldi', 'lidl', 'waitrose', 'co-op', 'coop',
     'iceland', 'm&s food', 'marks & spencer food', 'ocado', 'farmfoods', 'spar', 'costcutter',
@@ -38,8 +48,7 @@ const MERCHANT_KEYWORDS: Record<CategoryId, string[]> = {
   transport: [
     'tfl', 'transport for london', 'uber', 'bolt', 'trainline', 'national rail', 'lner',
     'avanti', 'gwr', 'southern', 'thameslink', 'northern', 'scotrail', 'stagecoach',
-    'first bus', 'arriva', 'national express', 'megabus', 'shell', 'bp ', 'esso', 'texaco',
-    'jet ', 'parking', 'ringgo', 'paybyphone', 'dvla', 'addison lee', 'lime', 'santander cycles',
+    'first bus', 'arriva', 'national express', 'megabus', 'addison lee', 'lime', 'santander cycles',
   ],
   bills: [
     'council tax', 'british gas', 'octopus', 'edf', 'eon', 'e.on', 'ovo', 'scottish power',
@@ -102,7 +111,21 @@ const ENRICHMENT_MAP: Record<string, CategoryId> = {
   transportation: 'transport',
   transport: 'transport',
   travel: 'transport',
-  fuel: 'transport',
+  fuel: 'car',
+  'gas & fuel': 'car',
+  petrol: 'car',
+  parking: 'car',
+  car: 'car',
+  auto: 'car',
+  automotive: 'car',
+  vehicle: 'car',
+  'car insurance': 'car',
+  'auto insurance': 'car',
+  'motor insurance': 'car',
+  'car maintenance': 'car',
+  'auto service': 'car',
+  'service & parts': 'car',
+  'ev charging': 'car',
   'auto & transport': 'transport',
   'bills & utilities': 'bills',
   bills: 'bills',
@@ -139,7 +162,9 @@ function fromMCC(mcc: string | null | undefined): CategoryId | null {
   const n = Number(mcc);
   if (n === 5411 || n === 5422 || n === 5499) return 'groceries';
   if (n >= 5811 && n <= 5814) return 'eating_out';
-  if ((n >= 4111 && n <= 4131) || n === 4121 || n === 5541 || n === 5542 || n === 7523) return 'transport';
+  // Fuel, parking, car wash, tyres, parts and garages.
+  if (n === 5541 || n === 5542 || n === 5552 || n === 7523 || n === 7542 || n === 5532 || n === 5533 || n === 7538 || n === 7531 || n === 7549) return 'car';
+  if ((n >= 4111 && n <= 4131) || n === 4121) return 'transport';
   if (n === 4900 || n === 4814 || n === 6300) return 'bills';
   if (n === 5912 || (n >= 8011 && n <= 8099)) return 'health';
   if (n === 7832 || n === 7922 || n === 7991 || n === 7996) return 'entertainment';
@@ -171,6 +196,12 @@ export function categorise(
   rules: Rule[],
   knownCategoryIds: Set<CategoryId>,
 ): CategoryId {
+  const id = pick(t, rules, knownCategoryIds);
+  // If Car was deleted (or isn't there yet), petrol and the like go back to Transport.
+  return id === 'car' && !knownCategoryIds.has('car') ? 'transport' : id;
+}
+
+function pick(t: CategorisableTxn, rules: Rule[], knownCategoryIds: Set<CategoryId>): CategoryId {
   const text = haystack(t);
 
   // 1. The user's own rules, longest match first so specific rules beat general ones.

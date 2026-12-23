@@ -55,8 +55,8 @@ describe('store in sample mode', () => {
     await act(async () => { c = await store().addCategory({ name: 'Income', emoji: '💷', color: '#000', monthly_budget: null }); });
     expect([a.id, b.id, c.id]).toEqual(['dog_food', 'dog_food_2', 'income_2']);
     expect(a.name).toBe('Dog Food');
-    expect(a.sort).toBe(9);
-    expect(store().categories).toHaveLength(12);
+    expect(a.sort).toBe(10);
+    expect(store().categories).toHaveLength(13);
   });
 
   it('updates a category', async () => {
@@ -89,7 +89,7 @@ describe('store in sample mode', () => {
     await act(async () => { await store().deleteCategory('other'); });
     await act(async () => { await store().deleteCategory('nope'); });
     expect(store().categories.some((c) => c.id === 'other')).toBe(true);
-    expect(store().categories).toHaveLength(9);
+    expect(store().categories).toHaveLength(10);
   });
 
   it('recategorises one payment, or every payment from that merchant', async () => {
@@ -225,6 +225,36 @@ describe('upgrading older saved data', () => {
     expect(get('mine').color).toBe('#0F6E64'); // user-made categories are left alone
     expect(get('bills')).toMatchObject({ color: '#B3A6E0', emoji: '💡' });
     expect(get('custom_builtin').color).toBe('#000');
+  });
+
+  it('adds Car right after Transport, and leaves a Car you already made alone', async () => {
+    await AsyncStorage.setItem(
+      LOCAL_KEY,
+      JSON.stringify({
+        categories: [
+          { id: 'transport', name: 'Transport', emoji: '🚌', color: '#8EB4E8', monthly_budget: 10, spread_monthly: false, sort: 0, builtin: true },
+          { id: 'bills', name: 'Bills', emoji: '💡', color: '#B3A6E0', monthly_budget: 5, spread_monthly: true, sort: 1, builtin: true },
+        ],
+      }),
+    );
+    const first = await renderStore();
+    await flush();
+    expect(first.store().categories.map((c) => [c.id, c.sort])).toEqual([['transport', 0], ['car', 1], ['bills', 2]]);
+    expect(first.store().categories[1]).toMatchObject({ name: 'Car', emoji: '🚗', builtin: true, monthly_budget: null });
+    await first.unmount();
+
+    await AsyncStorage.setItem(
+      LOCAL_KEY,
+      JSON.stringify({
+        categories: [
+          { id: 'transport', name: 'Transport', emoji: '🚌', color: '#8EB4E8', monthly_budget: 10, spread_monthly: false, sort: 0, builtin: true },
+          { id: 'car', name: 'My motor', emoji: '🏎️', color: '#111', monthly_budget: 99, spread_monthly: false, sort: 1, builtin: false },
+        ],
+      }),
+    );
+    const second = await renderStore();
+    await flush();
+    expect(second.store().categories.filter((c) => c.id === 'car')).toEqual([expect.objectContaining({ name: 'My motor', monthly_budget: 99 })]);
   });
 });
 
