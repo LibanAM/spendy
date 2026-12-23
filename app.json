@@ -52,7 +52,26 @@
           "faceIDPermission": "Spendy uses Face ID to keep your spending private."
         }
       ],
-      "expo-font"
+      "expo-font",
+      [
+        "expo-widgets",
+        {
+          "widgets": [
+            {
+              "name": "SpendyWidget",
+              "displayName": "Spendy",
+              "description": "What's left to spend this month",
+              "ios": {
+                "supportedFamilies": [
+                  "systemSmall",
+                  "systemMedium"
+                ],
+                "initialLayout": "./src/widgets/spendy-widget.tsx"
+              }
+            }
+          ]
+        }
+      ]
     ],
     "experiments": {
       "typedRoutes": true,
