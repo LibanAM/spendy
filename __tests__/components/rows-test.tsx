@@ -17,7 +17,7 @@ jest.mock('@/lib/supabase', () => ({ supabase: null, isBackendConfigured: false 
 
 const cat = DEFAULT_CATEGORIES[0];
 const row = (over: Partial<CategoryPeriod> = {}): CategoryPeriod => ({
-  category_id: 'groceries', spent: 50, budget: 100, ratio: 0.5, status: 'ok', txn_ids: [], monthly_only: false, ...over,
+  category_id: 'groceries', spent: 50, pending: 0, budget: 100, ratio: 0.5, status: 'ok', txn_ids: [], monthly_only: false, ...over,
 });
 
 describe('CategoryRow', () => {
@@ -46,6 +46,23 @@ describe('CategoryRow', () => {
     expect(screen.getByText('£20.00 over · £10.00 still due')).toBeTruthy();
     await render(<CategoryRow cat={cat} row={row({ budget: null, ratio: null, status: 'none' })} forecast={f()} />);
     expect(screen.getAllByText('No budget set').length).toBeGreaterThan(0);
+  });
+  it('shows what is pending as a darker end of the bar and in the note', async () => {
+    await render(<CategoryRow cat={cat} row={row({ pending: 20 })} />);
+    expect(screen.getByText('£50.00 left · £20.00 pending')).toBeTruthy();
+    expect(screen.getByTestId('bar-pending')).toBeTruthy();
+    expect(screen.getByLabelText('Groceries, £50.00 spent of £100.00, £20.00 pending')).toBeTruthy();
+    await render(<CategoryRow cat={cat} row={row({ spent: 120, ratio: 1.2, status: 'over', pending: 25 })} />);
+    expect(screen.getByText('£20.00 over · £25.00 pending')).toBeTruthy();
+  });
+  it('leads the forecast note with what is pending', async () => {
+    const f = { category_id: 'groceries', spent: 50, due: 20, forecast: 70, budget: 100, over: 0 };
+    await render(<CategoryRow cat={cat} row={row({ pending: 12 })} forecast={f} />);
+    expect(screen.getByText('£12.00 pending · £20.00 still due · £30.00 to spare')).toBeTruthy();
+  });
+  it('shows no pending part when nothing is pending', async () => {
+    await render(<CategoryRow cat={cat} row={row()} />);
+    expect(screen.queryByTestId('bar-pending')).toBeNull();
   });
   it('says when there is no budget', async () => {
     await render(<CategoryRow cat={cat} row={row({ budget: null, ratio: null, status: 'none' })} />);

@@ -7,7 +7,7 @@ import { DEFAULT_CATEGORIES } from '@/lib/categories';
 import type { CategoryPeriod, PeriodSummary } from '@shared/budget';
 
 const row = (id: string, spent: number, budget: number | null, status: CategoryPeriod['status'] = 'ok'): CategoryPeriod => ({
-  category_id: id, spent, budget, ratio: budget ? spent / budget : null, status, txn_ids: [], monthly_only: false,
+  category_id: id, spent, pending: 0, budget, ratio: budget ? spent / budget : null, status, txn_ids: [], monthly_only: false,
 });
 const summary = (over: Partial<PeriodSummary> = {}): PeriodSummary => ({
   kind: 'month', from: '2026-12-01', to: '2026-12-31', money_in: 2000, money_out: 700, everyday_out: 700, bills_out: 0, total_budget: 1000,

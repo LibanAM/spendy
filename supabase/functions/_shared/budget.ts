@@ -18,6 +18,8 @@ export interface BudgetTxn {
   amount: number; // negative = money out
   category_id: string;
   is_transfer: boolean;
+  /** Not taken out of the account yet. Counted in spending all the same. */
+  pending?: boolean;
 }
 
 export interface BudgetCategory {
@@ -32,6 +34,8 @@ export interface BudgetCategory {
 export interface CategoryPeriod {
   category_id: string;
   spent: number; // positive pounds
+  /** The part of `spent` that is still pending (not cleared yet). */
+  pending: number;
   budget: number | null;
   ratio: number | null; // spent / budget
   status: 'none' | 'ok' | 'warning' | 'over';
@@ -95,7 +99,7 @@ function summarise(
   let moneyIn = 0;
   let moneyOut = 0;
   let billsOut = 0;
-  const byCat = new Map<string, { spent: number; ids: string[] }>();
+  const byCat = new Map<string, { spent: number; pending: number; ids: string[] }>();
 
   for (const t of txns) {
     if (t.is_transfer || t.category_id === 'transfer') continue;
@@ -105,8 +109,9 @@ function summarise(
       continue;
     }
     if (NON_SPENDING.has(t.category_id)) continue;
-    const entry = byCat.get(t.category_id) ?? { spent: 0, ids: [] };
+    const entry = byCat.get(t.category_id) ?? { spent: 0, pending: 0, ids: [] };
     entry.spent -= t.amount;
+    if (t.pending) entry.pending -= t.amount;
     entry.ids.push(t.id);
     byCat.set(t.category_id, entry);
     moneyOut -= t.amount;
@@ -115,15 +120,16 @@ function summarise(
 
   let totalBudget = 0;
   const rows: CategoryPeriod[] = categories.map((c) => {
-    const e = byCat.get(c.id) ?? { spent: 0, ids: [] };
+    const e = byCat.get(c.id) ?? { spent: 0, pending: 0, ids: [] };
     const spent = round2(e.spent);
+    const pending = Math.min(spent, round2(e.pending));
     const only = monthlyOnly.has(c.id);
     const budget = only || c.monthly_budget == null ? null : round2(c.monthly_budget * share);
     if (budget) totalBudget += budget;
     const ratio = budget ? spent / budget : null;
     let status: CategoryPeriod['status'] = 'none';
     if (ratio !== null) status = ratio > 1 ? 'over' : ratio >= warnAt ? 'warning' : 'ok';
-    return { category_id: c.id, spent, budget, ratio, status, txn_ids: e.ids, monthly_only: only };
+    return { category_id: c.id, spent, pending, budget, ratio, status, txn_ids: e.ids, monthly_only: only };
   });
 
   return {

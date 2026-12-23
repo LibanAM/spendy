@@ -3,7 +3,7 @@ import { StyleSheet, View } from 'react-native';
 import type { CategoryPeriod } from '@shared/budget';
 import type { CategoryForecast } from '@shared/recurring';
 
-import { Space, statusColour } from '@/constants/theme';
+import { darken, Space, statusColour } from '@/constants/theme';
 import { useColours } from '@/hooks/use-theme';
 import { money } from '@/lib/money';
 import type { Category } from '@/lib/types';
@@ -14,6 +14,8 @@ export function CategoryRow({ cat, row, forecast, onPress }: { cat: Category; ro
   const c = useColours();
   const colour = statusColour(c, row.status, cat.color);
   const left = row.budget != null ? row.budget - row.spent : null;
+  const pending = row.pending ?? 0;
+  const pendingText = pending > 0 ? `${money(pending)} pending` : null;
   const willBeOver = !!forecast && forecast.over > 0;
   const more = forecast && row.budget
     ? willBeOver
@@ -21,15 +23,18 @@ export function CategoryRow({ cat, row, forecast, onPress }: { cat: Category; ro
       : { ratio: forecast.due / row.budget, colour: cat.color, opacity: 0.5 }
     : undefined;
   const note = forecast
-    ? row.status === 'over'
-      ? `${money(-left!)} over · ${money(forecast.due)} still due`
-      : `${money(forecast.due)} still due · ${willBeOver ? `${money(forecast.over)} over by month end` : `${money(forecast.budget - forecast.forecast)} to spare`}`
+    ? [
+        pendingText,
+        row.status === 'over'
+          ? `${money(-left!)} over · ${money(forecast.due)} still due`
+          : `${money(forecast.due)} still due · ${willBeOver ? `${money(forecast.over)} over by month end` : `${money(forecast.budget - forecast.forecast)} to spare`}`,
+      ].filter(Boolean).join(' · ')
     : null;
   return (
     <PressableScale
       onPress={onPress}
       accessibilityRole="button"
-      accessibilityLabel={`${cat.name}, ${money(row.spent)} spent${row.budget ? ` of ${money(row.budget)}` : ''}`}
+      accessibilityLabel={`${cat.name}, ${money(row.spent)} spent${row.budget ? ` of ${money(row.budget)}` : ''}${pendingText ? `, ${pendingText}` : ''}`}
       style={styles.row}>
       <EmojiBadge emoji={cat.emoji} colour={cat.color} />
       <View style={{ flex: 1, gap: 6 }}>
@@ -46,13 +51,14 @@ export function CategoryRow({ cat, row, forecast, onPress }: { cat: Category; ro
         </View>
         {row.budget != null ? (
           <>
-            <Bar ratio={row.ratio ?? 0} colour={colour} more={more} />
+            <Bar ratio={row.ratio ?? 0} colour={colour} more={more} pending={pending > 0 && row.spent > 0 ? { share: pending / row.spent, colour: darken(colour) } : undefined} />
             {note ? (
               <Txt size={12} tone={row.status === 'over' || willBeOver ? 'over' : 'muted'} weight="semibold">{note}</Txt>
             ) : (
               <Txt size={12} tone={row.status === 'over' ? 'over' : row.status === 'warning' ? 'warning' : 'muted'} weight={row.status === 'ok' ? 'regular' : 'semibold'}>
                 {left! < 0 ? `${money(-left!)} over` : `${money(left!)} left`}
                 {row.status === 'warning' ? ` · ${Math.round((row.ratio ?? 0) * 100)}% used` : ''}
+                {pendingText ? ` · ${pendingText}` : ''}
               </Txt>
             )}
           </>

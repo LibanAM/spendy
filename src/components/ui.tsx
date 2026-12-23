@@ -124,9 +124,11 @@ export function CircleButton({
 }
 
 export function Bar({
-  ratio, colour, track, height = 8, more,
+  ratio, colour, track, height = 8, more, pending,
 }: {
   ratio: number; colour: string; track?: string; height?: number;
+  /** The end of the first stretch that is not cleared yet, as a share (0 to 1) of that stretch. Drawn darker. */
+  pending?: { share: number; colour: string };
   /** A second stretch after the first, for what is still to come. */
   more?: { ratio: number; colour: string; opacity?: number };
 }) {
@@ -135,7 +137,11 @@ export function Bar({
   const w2 = more ? Math.max(0, Math.min(1 - w, more.ratio)) : 0;
   return (
     <View style={{ height, borderRadius: height, backgroundColor: track ?? c.track, overflow: 'hidden', flexDirection: 'row' }}>
-      <View style={{ width: `${w * 100}%`, height: '100%', borderRadius: height, backgroundColor: colour }} />
+      <View style={{ width: `${w * 100}%`, height: '100%', borderRadius: height, backgroundColor: colour, overflow: 'hidden', flexDirection: 'row' }}>
+        {pending && pending.share > 0 && (
+          <View testID="bar-pending" style={{ marginLeft: 'auto', width: `${Math.min(1, pending.share) * 100}%`, height: '100%', backgroundColor: pending.colour }} />
+        )}
+      </View>
       {more && <View style={{ width: `${w2 * 100}%`, height: '100%', backgroundColor: more.colour, opacity: more.opacity ?? 1 }} />}
     </View>
   );

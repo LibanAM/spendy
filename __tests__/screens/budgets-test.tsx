@@ -20,9 +20,9 @@ beforeEach(() => {
     kind: 'month', from: '2026-12-01', to: '2026-12-31', money_in: 0, money_out: 0, everyday_out: 0, bills_out: 0, total_budget: 0,
     // Only two categories have a row, so the others fall back to nothing spent.
     categories: [
-      { category_id: 'groceries', spent: 42, budget: 300, ratio: 0.14, status: 'ok', txn_ids: [], monthly_only: false },
-      { category_id: 'transport', spent: 0, budget: 215, ratio: null, status: 'none', txn_ids: [], monthly_only: false },
-      { category_id: 'eating_out', spent: 10, budget: null, ratio: null, status: 'none', txn_ids: [], monthly_only: false },
+      { category_id: 'groceries', spent: 42, pending: 0, budget: 300, ratio: 0.14, status: 'ok', txn_ids: [], monthly_only: false },
+      { category_id: 'transport', spent: 0, pending: 0, budget: 215, ratio: null, status: 'none', txn_ids: [], monthly_only: false },
+      { category_id: 'eating_out', spent: 10, pending: 0, budget: null, ratio: null, status: 'none', txn_ids: [], monthly_only: false },
     ],
   };
 });
