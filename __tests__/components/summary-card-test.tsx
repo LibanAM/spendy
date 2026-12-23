@@ -10,7 +10,7 @@ const row = (id: string, spent: number, budget: number | null, status: CategoryP
   category_id: id, spent, budget, ratio: budget ? spent / budget : null, status, txn_ids: [], monthly_only: false,
 });
 const summary = (over: Partial<PeriodSummary> = {}): PeriodSummary => ({
-  kind: 'month', from: '2026-12-01', to: '2026-12-31', money_in: 2000, money_out: 700, everyday_out: 700, bills_out: 0, total_budget: 1000,
+  kind: 'month', from: '2026-12-01', to: '2026-12-31', money_in: 2000, money_out: 700, everyday_out: 700, bills_out: 0, bill_ids: [], total_budget: 1000,
   categories: [row('groceries', 300, 400), row('bills', 400, 600), row('unknown', 0, 0), row('mystery', 5, 10), row('nobudget', 9, null)], ...over,
 });
 

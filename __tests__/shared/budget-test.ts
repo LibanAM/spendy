@@ -1,6 +1,7 @@
 import {
-  detectTransfers, periodFlow, round2, summariseMonth, summariseWeek, type BudgetCategory, type BudgetTxn,
+  countedIn, detectTransfers, periodFlow, round2, spreadOver, summariseMonth, summariseWeek, type BudgetCategory, type BudgetTxn,
 } from '@shared/budget';
+import { weeksOfMonth } from '@shared/week';
 
 const cats: BudgetCategory[] = [
   { id: 'groceries', name: 'Groceries', spread_monthly: false, monthly_budget: 310 },
@@ -77,7 +78,54 @@ describe('summariseWeek', () => {
   it('lists bills paid in the week', () => {
     const wb = summariseWeek('2026-12-01', '2026-12-06', txns, cats, 0.8);
     expect(wb.bills_out).toBe(600);
+    expect(wb.bill_ids).toEqual(['b']);
     expect(wb.everyday_out).toBe(wb.money_out - 600);
+  });
+});
+
+describe('payments spread over several months', () => {
+  const insurance = { ...t('ins', '2026-12-07', -600, 'bills'), spread_months: 12 };
+  const inEveryday = { ...t('gro', '2026-12-09', -372, 'groceries'), spread_months: 12 }; // £31 a month
+  const list = [...txns, insurance, inEveryday, t('jan', '2027-01-05', -40, 'groceries')];
+  const inMonth = (start: string, id: string, of: BudgetTxn[]) => summariseMonth(start, of, cats, 0.8).categories.find((r) => r.category_id === id)!;
+  const weekOf = (from: string, to: string, of: BudgetTxn[] = list) => summariseWeek(from, to, of, cats, 0.8);
+
+  it('count in full in the month they were paid, and not at all after', () => {
+    const bills = (start: string) => inMonth(start, 'bills', [insurance]).spent;
+    expect(['2026-11-01', '2026-12-01', '2027-01-01', '2027-11-01'].map(bills)).toEqual([0, 600, 0, 0]);
+    expect(summariseMonth('2026-12-01', [insurance], cats, 0.8).money_out).toBe(600);
+    expect(periodFlow([insurance], '2026-12-01', '2026-12-31', 'out').map((x) => x.amount)).toEqual([-600]);
+  });
+
+  it('show one share a month in the weeks, from the one they were paid in', () => {
+    const first = (start: string) => weeksOfMonth(start).map((w) => weekOf(w.from, w.to, [insurance]).bills_out);
+    expect(first('2026-11-01')).toEqual([0, 0, 0, 0, 0, 0]);
+    expect(first('2026-12-01')).toEqual([0, 50, 0, 0, 0]);
+    expect(first('2027-01-01')).toEqual([50, 0, 0, 0, 0]);
+    expect(first('2027-11-01')).toEqual([50, 0, 0, 0, 0]);
+    expect(first('2027-12-01')).toEqual([0, 0, 0, 0, 0]);
+  });
+
+  it('say which share they are, how much it is of, and when it was paid', () => {
+    expect(countedIn([insurance], '2026-12-07', '2026-12-13')[0]).toMatchObject({ booking_date: '2026-12-07', amount: -50, share: { n: 1, of: 12, total: 600, paid: '2026-12-07' } });
+    expect(countedIn([insurance], '2027-01-01', '2027-01-03')[0]).toMatchObject({ booking_date: '2027-01-01', amount: -50, share: { n: 2, of: 12, total: 600, paid: '2026-12-07' } });
+  });
+
+  it('list a share with the week\'s bills, whatever its category, leaving weekly budgets alone', () => {
+    const w = weekOf('2026-12-07', '2026-12-13');
+    const g = w.categories.find((r) => r.category_id === 'groceries')!;
+    expect(w.bill_ids).toEqual(['ins', 'gro']);
+    expect(w.bills_out).toBe(81);
+    expect(g.txn_ids).toEqual(['e']); // only the ordinary shop
+    expect(g.budget).toBe(round2((310 * 7) / 31));
+    expect(inMonth('2026-12-01', 'groceries', list).spent).toBe(45 + 230 + 372);
+  });
+
+  it('are only ever spending: not money in, transfers or money set aside', () => {
+    expect(spreadOver(insurance)).toBe(12);
+    expect(spreadOver(t('plain', '2026-12-07', -5, 'fun'))).toBe(0);
+    for (const x of [{ amount: 600 }, { is_transfer: true }, { category_id: 'savings' }]) expect(spreadOver({ ...insurance, ...x })).toBe(0);
+    expect(weekOf('2026-12-07', '2026-12-13', [{ ...insurance, category_id: 'savings' }]).bills_out).toBe(0);
   });
 });
 

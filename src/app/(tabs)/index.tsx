@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { Pressable, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { round2 } from '@shared/budget';
 import { addMonths, daysBetween, monthEnd, todayLondon } from '@shared/week';
 
 import { CategoryRow } from '@/components/category-row';
@@ -15,6 +16,7 @@ import { SampleBanner } from '@/components/sample-banner';
 import { SummaryCard } from '@/components/summary-card';
 import { Card, CircleButton, Divider, Heading, Txt } from '@/components/ui';
 import { WeekRow } from '@/components/week-row';
+import { WeeksGap } from '@/components/weeks-gap';
 import { Fonts, Radius, Space } from '@/constants/theme';
 import { useColours } from '@/hooks/use-theme';
 import { useMonthSummary, useThisMonthStart, useWeeksOfMonth } from '@/hooks/use-period';
@@ -35,6 +37,7 @@ export default function ThisMonth() {
   };
   const s = useMonthSummary(start);
   const weeks = useWeeksOfMonth(start);
+  const gap = round2(weeks.reduce((a, w) => a + w.money_out, 0) - s.money_out);
   const forecast = useUpcoming(start);
   const lookups = useTxnLookups();
   const today = todayLondon();
@@ -148,6 +151,7 @@ export default function ThisMonth() {
             </View>
           ))}
         </Card>
+        <WeeksGap gap={gap} style={styles.gap} />
 
         <Heading
           right={
@@ -181,5 +185,6 @@ const styles = StyleSheet.create({
   title: { fontFamily: Fonts.numBold, letterSpacing: -0.5 },
   nav: { flexDirection: 'row', alignItems: 'center', gap: Space.sm },
   gear: { width: 36, height: 44, alignItems: 'flex-end', justifyContent: 'center' },
+  gap: { marginTop: Space.sm, paddingHorizontal: 4, lineHeight: 19 },
   banner: { flexDirection: 'row', alignItems: 'center', gap: 10, borderWidth: 1, borderRadius: Radius.md, paddingHorizontal: 14, paddingVertical: 10, marginTop: Space.lg },
 });

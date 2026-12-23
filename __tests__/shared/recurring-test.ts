@@ -71,6 +71,13 @@ describe('detectRecurring', () => {
     expect(detectRecurring(monthly('Random', 'bills', 5, [5, 50, 5, 50]), TODAY, [])).toEqual([]);
   });
 
+  it('is not thrown off by an old payment you have spread', () => {
+    const yearly = tx('2026-01-28', -600, 'bills', 'Admiral', { spread_months: 12 });
+    const [i] = detectRecurring([...monthly('Admiral', 'bills', 5, [20, 20, 20]), yearly], TODAY, []);
+    expect(i.amount).toBe(20);
+    expect(i.history).toHaveLength(3);
+  });
+
   it('ignores money in, transfers and payments with no name', () => {
     const txns = [
       ...monthly('Salary', 'bills', 25, [2000, 2000, 2000]).map((t) => ({ ...t, amount: 2000 })),

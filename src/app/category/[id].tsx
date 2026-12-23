@@ -2,17 +2,20 @@ import { router, Stack, useLocalSearchParams } from 'expo-router';
 import { useMemo, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
 
-import { summariseWeek } from '@shared/budget';
-import { daysBetween, monthEnd, monthStart, todayLondon, weeksOfMonth } from '@shared/week';
+import { countedIn, round2, spreadOver, summariseWeek, type Counted } from '@shared/budget';
+import { shareAmounts, shareDate } from '@shared/spread';
+import { daysBetween, inRange, monthEnd, monthStart, todayLondon, weeksOfMonth } from '@shared/week';
 
 import { DONE_BAR, KeyboardDoneBar } from '@/components/keyboard-done';
 import { TxnRow, useTxnLookups } from '@/components/txn-row';
 import { Bar, Button, Card, Divider, EmojiBadge, Heading, Num, Txt } from '@/components/ui';
+import { WeeksGap } from '@/components/weeks-gap';
 import { Fonts, Space, statusColour } from '@/constants/theme';
 import { useColours } from '@/hooks/use-theme';
 import { useCategoryTrend, useMonthSummary, useThisMonthStart } from '@/hooks/use-period';
 import { days, money, monthLabel, monthName, monthShortLabel, parseMoney, rangeLabel } from '@/lib/money';
 import { useStore } from '@/lib/store';
+import type { Transaction } from '@/lib/types';
 
 export default function CategoryDetail() {
   const c = useColours();
@@ -46,12 +49,20 @@ export default function CategoryDetail() {
     [start, transactions, categories, settings.warn_at, id],
   );
 
-  if (!cat || !row) return <Txt style={{ padding: Space.xl }}>Category not found.</Txt>;
+  if (!cat || !row || !monthRow) return <Txt style={{ padding: Space.xl }}>Category not found.</Txt>;
 
   const today = todayLondon();
   const isCurrent = start === thisMonth;
   const daysLeft = isCurrent && !range ? daysBetween(today, monthEnd(start)) + 1 : null;
-  const txns = transactions.filter((t) => row.txn_ids.includes(t.id)).sort((a, b) => b.booking_date.localeCompare(a.booking_date));
+  // A week counts a spread payment's monthly share. The month it was paid counts all of it.
+  const landed: Counted<Transaction>[] = range
+    ? countedIn(transactions, range.from, range.to)
+    : transactions.filter((t) => inRange(t.booking_date, start, monthEnd(start)));
+  const counted = landed.filter((t) => row.txn_ids.includes(t.id)).sort((a, b) => b.booking_date.localeCompare(a.booking_date));
+  const txns = counted.filter((t) => !t.share || t.share.n === 1);
+  const earlier = counted.filter((t) => t.share && t.share.n > 1); // shares of payments made in earlier months
+  const spread = range ? [] : txns.filter((t) => spreadOver(t) > 0);
+  const gap = round2(weeks.reduce((a, w) => a + w.spent, 0) - monthRow.spent);
   const shownTxns = showAll ? txns : txns.slice(0, 5);
   const colour = statusColour(c, row.status, cat.color);
   const left = row.budget != null ? row.budget - row.spent : null;
@@ -110,6 +121,15 @@ export default function CategoryDetail() {
           <Txt size={12} tone="faint">A monthly bill: it counts against the month, and weeks list it without a weekly budget.</Txt>
         )}
       </Card>
+
+      {spread.map((t) => (
+        <Card key={t.id} style={[styles.card, { marginTop: Space.md, gap: Space.xs }]}>
+          <Txt size={14} weight="semibold">Includes all {money(-t.amount)} of {t.merchant}</Txt>
+          <Txt size={13} tone="muted">
+            It counts in full in the month you paid it. Weeks show {money(shareAmounts(-t.amount, spreadOver(t)).rest)} a month of it, until {monthLabel(shareDate(t.booking_date, spreadOver(t)))}.
+          </Txt>
+        </Card>
+      ))}
 
       <Card style={[styles.card, { marginTop: Space.md }]}>
         {editing ? (
@@ -173,6 +193,7 @@ export default function CategoryDetail() {
             );
           })}
         </View>
+        <WeeksGap gap={gap} />
       </Card>
 
       <Card style={[styles.card, { marginTop: Space.md }]}>
@@ -202,6 +223,20 @@ export default function CategoryDetail() {
           </Txt>
         )}
       </Card>
+
+      {earlier.length > 0 && (
+        <>
+          <Heading right={<Txt size={13} tone="muted">{earlier.length === 1 ? '1 payment' : `${earlier.length} payments`}</Txt>}>Spread from earlier</Heading>
+          <Card>
+            {earlier.map((t, i) => (
+              <View key={t.id}>
+                {i > 0 && <Divider />}
+                <TxnRow t={t} cat={lookups.category(t.category_id)} bank={lookups.bank(t.account_id)} />
+              </View>
+            ))}
+          </Card>
+        </>
+      )}
 
       <Heading right={<Txt size={13} tone="muted">{txns.length} {range ? 'this week' : 'this month'}</Txt>}>Transactions</Heading>
       <Card>

@@ -23,8 +23,9 @@ describe('Week screen', () => {
     expect(screen.getByText('7 – 13 Dec')).toBeTruthy();
     expect(screen.getByLabelText('Everyday spending by day')).toBeTruthy();
     expect(screen.getByText('7 of 31 days of each budget')).toBeTruthy();
-    expect(screen.getByText('Bills paid this week')).toBeTruthy();
+    expect(screen.getByText('Bills this week')).toBeTruthy();
     expect(screen.getByText(/Bills and subscriptions count against December/)).toBeTruthy();
+    expect(screen.queryByText(/A spread payment shows its share/)).toBeNull();
     expect(screen.getByText('Mon')).toBeTruthy();
   });
 
@@ -32,6 +33,27 @@ describe('Week screen', () => {
     await open('2026-12-01');
     expect(screen.getByText('Rent')).toBeTruthy();
     expect(screen.queryByText('No bills or subscriptions went out this week.')).toBeNull();
+  });
+
+  it('shows a spread payment as its share in the week it was paid', async () => {
+    const r = await open('2026-12-07');
+    const water = r.store().transactions.find((t) => t.merchant === 'Thames Water' && t.booking_date === '2026-12-08')!;
+    await act(async () => { await r.store().setSpread(water.id, 12); });
+    await fireEvent.press(screen.getByText(/^Show all \d+ transactions$/));
+    // Once with the bills, once in the list of what happened that week.
+    expect(screen.getAllByText('−£2.70')).toHaveLength(2);
+    expect(screen.getAllByText('of £32.40')).toHaveLength(2);
+    expect(screen.queryByText('−£32.40')).toBeNull();
+    expect(screen.getByText(/A spread payment shows its share for the month here, and counts in full in the month it was paid\./)).toBeTruthy();
+  });
+
+  it('shows a later share with the bills, but not as something that happened that week', async () => {
+    const r = await open('2026-12-01');
+    const tax = r.store().transactions.find((t) => t.merchant === 'Council Tax' && t.booking_date === '2026-11-05')!;
+    const before = screen.getByText(/^\d+ this week$/).props.children[0];
+    await act(async () => { await r.store().setSpread(tax.id, 2); });
+    expect(screen.getAllByText('Month 2 of 2 · paid 5 Nov')).toHaveLength(1);
+    expect(screen.getByText(/^\d+ this week$/).props.children[0]).toBe(before);
   });
 
   it('says when no bills went out', async () => {

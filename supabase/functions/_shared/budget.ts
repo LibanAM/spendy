@@ -7,9 +7,14 @@
 //  - monthly bills (Bills, Subscriptions) count only against the month. A
 //    week lists what was paid in it but gives them no weekly budget, so rent
 //    never makes a week look over.
-// Every payment is counted once, in the week it was paid, so a month's weeks
-// add up exactly to the month.
+//  - a payment you've spread over several months counts in full in the month
+//    it was paid, and not at all in the later ones. A week shows one equal
+//    share in each of those months instead, listed with the bills whatever its
+//    category, so it never makes a week look over.
+// Everything else is counted once, in the week it lands. So a month's weeks
+// add up exactly to the month, unless it holds a share of a spread payment.
 
+import { shareAmounts, shareDate, type Share } from './spread.ts';
 import { daysBetween, daysInMonth, inRange, monthEnd, monthStart, type ISODate } from './week.ts';
 
 export interface BudgetTxn {
@@ -18,7 +23,12 @@ export interface BudgetTxn {
   amount: number; // negative = money out
   category_id: string;
   is_transfer: boolean;
+  /** Months to spread it over, counting the one it was paid in. Empty: not spread. */
+  spread_months?: number | null;
 }
+
+/** A payment as a week counts it: whole, or one month's share of one you've spread. */
+export type Counted<T> = T & { share?: Share };
 
 export interface BudgetCategory {
   id: string;
@@ -49,8 +59,10 @@ export interface PeriodSummary {
   money_out: number;
   /** In a week: money out on everyday categories. In a month: same as money_out. */
   everyday_out: number;
-  /** In a week: bills and subscriptions paid. In a month: 0 (they're in the categories). */
+  /** In a week: bills, subscriptions and spread shares. In a month: 0 (they're in the categories). */
   bills_out: number;
+  /** The payments behind bills_out. */
+  bill_ids: string[];
   /** Sum of the budgets that apply to this period. */
   total_budget: number;
   categories: CategoryPeriod[];
@@ -59,7 +71,40 @@ export interface PeriodSummary {
 // Not spending: money in, moves between your own accounts, and money set aside.
 export const NON_SPENDING = new Set(['income', 'transfer', 'savings', 'investments']);
 
-/** A calendar month: budgets in full, every payment counted when it lands. */
+/** Money out that counts as spending. */
+export function isSpending(t: BudgetTxn): boolean {
+  return t.amount < 0 && !t.is_transfer && !NON_SPENDING.has(t.category_id);
+}
+
+/** How many months a payment is spread over, or 0. Only spending can be spread. */
+export function spreadOver(t: BudgetTxn): number {
+  return isSpending(t) ? (t.spread_months ?? 0) : 0;
+}
+
+/**
+ * What a week counts: ordinary payments on their own day, and in place of a
+ * spread one, whichever of its shares land there (one a month).
+ */
+export function countedIn<T extends BudgetTxn>(txns: T[], from: ISODate, to: ISODate): Counted<T>[] {
+  const out: Counted<T>[] = [];
+  for (const t of txns) {
+    const of = spreadOver(t);
+    if (!of) {
+      if (inRange(t.booking_date, from, to)) out.push(t);
+      continue;
+    }
+    const { first, rest } = shareAmounts(-t.amount, of);
+    for (let n = 1; n <= of; n++) {
+      const date = shareDate(t.booking_date, n);
+      if (inRange(date, from, to)) {
+        out.push({ ...t, booking_date: date, amount: n === 1 ? -first : -rest, share: { n, of, total: -t.amount, paid: t.booking_date } });
+      }
+    }
+  }
+  return out;
+}
+
+/** A calendar month: budgets in full, every payment counted in full when it lands. */
 export function summariseMonth(
   start: ISODate,
   txns: BudgetTxn[],
@@ -95,22 +140,27 @@ function summarise(
   let moneyIn = 0;
   let moneyOut = 0;
   let billsOut = 0;
+  const billIds: string[] = [];
   const byCat = new Map<string, { spent: number; ids: string[] }>();
 
-  for (const t of txns) {
+  const landed: Counted<BudgetTxn>[] = kind === 'week' ? countedIn(txns, from, to) : txns.filter((t) => inRange(t.booking_date, from, to));
+  for (const t of landed) {
     if (t.is_transfer || t.category_id === 'transfer') continue;
-    if (!inRange(t.booking_date, from, to)) continue;
     if (t.amount > 0) {
       moneyIn += t.amount;
       continue;
     }
     if (NON_SPENDING.has(t.category_id)) continue;
+    moneyOut -= t.amount;
+    if (t.share || monthlyOnly.has(t.category_id)) {
+      billsOut -= t.amount;
+      billIds.push(t.id);
+      if (!monthlyOnly.has(t.category_id)) continue; // an everyday category's share: with the bills, not in its week
+    }
     const entry = byCat.get(t.category_id) ?? { spent: 0, ids: [] };
     entry.spent -= t.amount;
     entry.ids.push(t.id);
     byCat.set(t.category_id, entry);
-    moneyOut -= t.amount;
-    if (monthlyOnly.has(t.category_id)) billsOut -= t.amount;
   }
 
   let totalBudget = 0;
@@ -134,15 +184,16 @@ function summarise(
     money_out: round2(moneyOut),
     everyday_out: round2(moneyOut - billsOut),
     bills_out: round2(billsOut),
+    bill_ids: billIds,
     total_budget: round2(totalBudget),
     categories: rows,
   };
 }
 
 /**
- * The transactions behind a period's "money in" or "money out" total, newest
- * first. Uses the same rules as summarise(), so the list always adds up to the
- * figure shown.
+ * The transactions behind a month's "money in" or "money out" total, newest
+ * first. Uses the same rules as summariseMonth(), so the list always adds up
+ * to the figure shown.
  */
 export function periodFlow<T extends BudgetTxn>(txns: T[], from: ISODate, to: ISODate, direction: 'in' | 'out'): T[] {
   return txns

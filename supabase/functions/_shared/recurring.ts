@@ -21,6 +21,7 @@ export interface RecurringTxn {
   is_transfer: boolean;
   merchant: string;
   description: string;
+  spread_months?: number | null;
 }
 
 /** What the user said about a repeating payment (or added by hand). */
@@ -177,6 +178,7 @@ function groupByMerchant(txns: RecurringTxn[]): Map<string, RecurringTxn[]> {
   const out = new Map<string, RecurringTxn[]>();
   for (const t of [...txns].sort((a, b) => (a.booking_date < b.booking_date ? 1 : a.booking_date > b.booking_date ? -1 : 0))) {
     if (t.amount >= 0 || t.is_transfer) continue;
+    if (t.spread_months) continue; // covers several months, so it isn't part of a monthly pattern
     const key = merchantKey(t);
     if (!key) continue;
     out.set(key, [...(out.get(key) ?? []), t]);

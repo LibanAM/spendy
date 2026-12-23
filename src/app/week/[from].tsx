@@ -2,6 +2,7 @@ import { router, Stack, useLocalSearchParams } from 'expo-router';
 import { useMemo, useState } from 'react';
 import { ScrollView, StyleSheet, View } from 'react-native';
 
+import { countedIn } from '@shared/budget';
 import { addDays, addMonths, daysBetween, daysInMonth, monthStart, todayLondon, weeksOfMonth } from '@shared/week';
 
 import { CategoryRow } from '@/components/category-row';
@@ -40,7 +41,6 @@ export default function WeekView() {
     .filter(({ row }) => row && !row.monthly_only && (row.budget != null || row.spent > 0));
 
   // Everyday spending per day, for the little chart in the card.
-  const billIds = new Set(s.categories.filter((r) => r.monthly_only).flatMap((r) => r.txn_ids));
   const everydayIds = new Set(s.categories.filter((r) => !r.monthly_only).flatMap((r) => r.txn_ids));
   const byId = useMemo(() => new Map(transactions.map((t) => [t.id, t])), [transactions]);
   const dayList = Array.from({ length: daysBetween(week.from, week.to) + 1 }, (_, i) => addDays(week.from, i));
@@ -50,8 +50,10 @@ export default function WeekView() {
   }));
   const top = Math.max(...perDay.map((x) => x.amount), 1);
 
-  const bills = [...billIds].map((id) => byId.get(id)!).sort((a, b) => b.booking_date.localeCompare(a.booking_date));
-  const inWeek = transactions.filter((t) => t.booking_date >= week.from && t.booking_date <= week.to);
+  const counted = countedIn(transactions, week.from, week.to);
+  const bills = counted.filter((t) => s.bill_ids.includes(t.id)).sort((a, b) => b.booking_date.localeCompare(a.booking_date));
+  // Later shares of a spread payment count here, but nothing was paid, so they aren't in the list of what happened.
+  const inWeek = counted.filter((t) => !t.share || t.share.n === 1);
   const groups = groupByDay(inWeek);
   const visible = showAll ? groups : groups.slice(0, 2);
 
@@ -99,7 +101,7 @@ export default function WeekView() {
         ))}
       </Card>
 
-      <Heading right={<Num size={15}>{money(s.bills_out)}</Num>}>Bills paid this week</Heading>
+      <Heading right={<Num size={15}>{money(s.bills_out)}</Num>}>Bills this week</Heading>
       <Card>
         {bills.length === 0 ? (
           <Txt tone="muted" style={{ padding: Space.lg }}>No bills or subscriptions went out this week.</Txt>
@@ -114,6 +116,7 @@ export default function WeekView() {
       </Card>
       <Txt size={13} tone="muted" style={styles.note}>
         Bills and subscriptions count against {monthName(month)}’s budgets, so rent never makes one week look over.
+        {bills.some((t) => t.share) ? ' A spread payment shows its share for the month here, and counts in full in the month it was paid.' : ''}
       </Txt>
 
       <Heading right={<Txt size={13} tone="muted">{inWeek.length} this week</Txt>}>Transactions</Heading>

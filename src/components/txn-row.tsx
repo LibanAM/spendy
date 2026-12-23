@@ -2,9 +2,11 @@ import { router } from 'expo-router';
 import { memo, useMemo } from 'react';
 import { StyleSheet, View } from 'react-native';
 
+import { spreadOver, type Counted } from '@shared/budget';
+
 import { Space } from '@/constants/theme';
 import { SYSTEM_CATEGORIES } from '@/lib/categories';
-import { dayLabel, signedMoney } from '@/lib/money';
+import { dayLabel, money, shortDate, signedMoney } from '@/lib/money';
 import { useStore } from '@/lib/store';
 import type { Transaction } from '@/lib/types';
 
@@ -40,8 +42,9 @@ function openTxn(id: string) {
 }
 
 /**
- * One transaction. Takes plain props and is memoised, so a long list only
- * re-renders the rows whose transaction or category actually changed.
+ * One transaction, or one month's share of a spread one. Takes plain props and
+ * is memoised, so a long list only re-renders the rows whose transaction or
+ * category actually changed.
  */
 export const TxnRow = memo(function TxnRow({
   t,
@@ -49,32 +52,47 @@ export const TxnRow = memo(function TxnRow({
   bank,
   showDate = true,
 }: {
-  t: Transaction;
+  t: Counted<Transaction>;
   cat: CategoryLabel;
   bank?: string;
   showDate?: boolean;
 }) {
   const muted = t.is_transfer;
+  const over = spreadOver(t);
   return (
     <PressableScale
       onPress={() => openTxn(t.id)}
       style={styles.row}>
       <EmojiBadge emoji={cat.emoji} colour={cat.color} size={36} />
       <View style={{ flex: 1 }}>
-        <Txt weight="medium" numberOfLines={1} tone={muted ? 'muted' : 'default'}>
-          {t.merchant}
-        </Txt>
+        <View style={styles.name}>
+          <Txt weight="medium" numberOfLines={1} tone={muted ? 'muted' : 'default'} style={{ flexShrink: 1 }}>
+            {t.merchant}
+          </Txt>
+          {t.share && (
+            <View style={[styles.pill, { borderColor: cat.color }]}>
+              <Txt size={11} weight="semibold" tone="muted">Spread</Txt>
+            </View>
+          )}
+        </View>
         <Txt size={12} tone="faint" numberOfLines={1}>
-          {[showDate ? dayLabel(t.booking_date) : null, cat.name, bank, t.pending ? 'Pending' : null].filter(Boolean).join(' · ')}
+          {t.share
+            ? `Month ${t.share.n} of ${over} · paid ${shortDate(t.share.paid)}`
+            : [showDate ? dayLabel(t.booking_date) : null, cat.name, bank, t.pending ? 'Pending' : null].filter(Boolean).join(' · ')}
         </Txt>
       </View>
-      <Num size={16} bold={false} tone={t.amount > 0 ? 'accent' : muted ? 'muted' : 'default'}>
-        {signedMoney(t.amount)}
-      </Num>
+      <View style={{ alignItems: 'flex-end' }}>
+        <Num size={16} bold={false} tone={t.amount > 0 ? 'accent' : muted ? 'muted' : 'default'}>
+          {signedMoney(t.amount)}
+        </Num>
+        {over > 0 && <Txt size={12} tone="faint">{t.share ? `of ${money(t.share.total)}` : `over ${over} months`}</Txt>}
+      </View>
     </PressableScale>
   );
 });
 
 const styles = StyleSheet.create({
   row: { flexDirection: 'row', alignItems: 'center', gap: Space.md, paddingHorizontal: Space.lg, paddingVertical: 11 },
+  name: { flexDirection: 'row', alignItems: 'center', gap: Space.sm },
+  pill: { borderWidth: 1, borderRadius: 6, paddingHorizontal: 6 },
 });
