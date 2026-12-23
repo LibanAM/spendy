@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Switch, View } from 'react-native';
 
 import { isSpending } from '@shared/budget';
+import { ruleKeyFor } from '@shared/categorise';
 
 import { SpreadSection } from '@/components/spread-section';
 import { useTxnLookups } from '@/components/txn-row';
@@ -17,7 +18,7 @@ import { useStore } from '@/lib/store';
 export default function TransactionSheet() {
   const c = useColours();
   const { id } = useLocalSearchParams<{ id: string }>();
-  const { transactions, categories, accounts, recategorise, setTransfer } = useStore();
+  const { transactions, categories, accounts, rules, recategorise, setTransfer } = useStore();
   const t = transactions.find((x) => x.id === id);
   const lookups = useTxnLookups();
   const [remember, setRemember] = useState(true);
@@ -25,6 +26,8 @@ export default function TransactionSheet() {
   if (!t) return <Txt style={{ padding: Space.xl }}>Transaction not found.</Txt>;
   const acct = accounts.find((a) => a.id === t.account_id);
   const choices = [...categories].sort((a, b) => a.sort - b.sort);
+  const ruleKey = ruleKeyFor({ description: t.description, merchant_name: t.merchant, amount: t.amount });
+  const alwaysTransfer = rules.some((r) => r.match === ruleKey && r.category_id === 'transfer');
   const own = choices.find((x) => x.id === t.category_id) ?? SYSTEM_CATEGORIES[t.category_id];
 
   const pick = async (categoryId: string) => {
@@ -107,8 +110,17 @@ export default function TransactionSheet() {
           <Txt weight="medium">Transfer between my accounts</Txt>
           <Txt size={12} tone="muted">Transfers don’t count as spending or money in.</Txt>
         </View>
-        <Switch value={t.is_transfer} onValueChange={(v) => setTransfer(t.id, v)} trackColor={{ true: c.accent }} />
+        <Switch value={t.is_transfer} onValueChange={(v) => setTransfer(t.id, v, v)} trackColor={{ true: c.accent }} />
       </Card>
+      {t.is_transfer && ruleKey ? (
+        <Card style={styles.toggle}>
+          <View style={{ flex: 1 }}>
+            <Txt weight="medium">Always do this for {t.merchant}</Txt>
+            <Txt size={12} tone="muted">Also moves its other payments, and new ones from now on. Switch off for one-off payments.</Txt>
+          </View>
+          <Switch value={alwaysTransfer} onValueChange={(v) => setTransfer(t.id, true, v)} trackColor={{ true: c.accent }} />
+        </Card>
+      ) : null}
 
       <Button title="Done" kind="secondary" style={{ marginTop: Space.xl }} onPress={() => router.back()} />
     </ScrollView>

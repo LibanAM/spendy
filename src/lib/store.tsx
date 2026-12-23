@@ -53,7 +53,12 @@ interface Store {
   updateCategory(id: string, patch: Partial<Pick<Category, 'name' | 'emoji' | 'color' | 'spread_monthly' | 'monthly_budget'>>): Promise<void>;
   deleteCategory(id: string): Promise<void>;
   recategorise(txnId: string, categoryId: string, remember: boolean): Promise<void>;
-  setTransfer(txnId: string, isTransfer: boolean): Promise<void>;
+  /**
+   * Mark a payment as a transfer between your own accounts, or not. `remember`:
+   * true also keeps a rule so this payee's other and future payments are transfers
+   * too; false removes that rule; left out, rules are not touched.
+   */
+  setTransfer(txnId: string, isTransfer: boolean, remember?: boolean): Promise<void>;
   /** Spread a payment over this many months, or null to count it all when it was paid. */
   setSpread(txnId: string, months: number | null): Promise<void>;
   updateSettings(patch: Partial<Settings>): Promise<void>;
@@ -354,19 +359,30 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   );
 
   const setTransfer = useCallback<Store['setTransfer']>(
-    async (txnId, isTransfer) => {
+    async (txnId, isTransfer, remember) => {
       const txn = transactions.find((t) => t.id === txnId);
       if (!txn) return;
+      // "Always": same as moving it to Transfer with a rule, which also moves the payee's other payments.
+      if (isTransfer && remember) return recategorise(txnId, 'transfer', true);
+
       const category_id = isTransfer ? 'transfer' : txn.amount > 0 ? 'income' : 'other';
       setTransactions((ts) => ts.map((t) => (t.id === txnId ? { ...t, is_transfer: isTransfer, category_id } : t)));
+
+      // Stop treating this payee's payments as transfers.
+      const key = ruleKeyFor({ description: txn.description, merchant_name: txn.merchant, amount: txn.amount });
+      const drop = remember === false && key && rules.some((r) => r.match === key && r.category_id === 'transfer');
+      const nextRules = drop ? rules.filter((r) => !(r.match === key && r.category_id === 'transfer')) : rules;
+      if (drop) setRules(nextRules);
+
       if (live) {
         await check(live.from('transactions').update({ is_transfer: isTransfer, transfer_locked: true, category_id, category_locked: true }).eq('id', txnId));
+        if (drop && userId) await check(live.from('rules').delete().eq('user_id', userId).eq('match', key).eq('category_id', 'transfer'));
       } else {
         const { overrides } = local.current;
-        await saveLocal({ overrides: { ...overrides, [txnId]: { ...overrides[txnId], is_transfer: isTransfer, category_id } } });
+        await saveLocal({ overrides: { ...overrides, [txnId]: { ...overrides[txnId], is_transfer: isTransfer, category_id } }, ...(drop ? { rules: nextRules } : {}) });
       }
     },
-    [transactions, live, saveLocal],
+    [transactions, rules, live, userId, saveLocal, recategorise],
   );
 
   const setSpread = useCallback<Store['setSpread']>(

@@ -127,6 +127,18 @@ describe('store in sample mode', () => {
     await act(async () => { await store().setTransfer('missing', true); });
   });
 
+  it('keeps a rule when a payment is marked as a transfer "always", and drops it when switched off', async () => {
+    const { store } = await renderStore();
+    await flush();
+    const out = store().transactions.find((t) => t.amount < 0 && !t.is_transfer)!;
+    await act(async () => { await store().setTransfer(out.id, true, true); });
+    expect(store().rules.some((r) => r.category_id === 'transfer')).toBe(true);
+    expect(store().transactions.find((t) => t.id === out.id)).toMatchObject({ is_transfer: true, category_id: 'transfer' });
+    await act(async () => { await store().setTransfer(out.id, true, false); });
+    expect(store().rules.some((r) => r.category_id === 'transfer')).toBe(false);
+    expect(store().transactions.find((t) => t.id === out.id)!.is_transfer).toBe(true);
+  });
+
   it('remembers a spread payment, and keeps it when the payment is moved', async () => {
     const { store } = await renderStore();
     await flush();

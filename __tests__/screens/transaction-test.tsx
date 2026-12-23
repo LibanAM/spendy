@@ -75,6 +75,17 @@ describe('Transaction sheet', () => {
     await flush();
     expect(r.store().transactions.find((t) => t.id === 'out')!.is_transfer).toBe(true);
   });
+  it('offers "always" once a payment is a transfer, and remembers it', async () => {
+    const r = await open('out');
+    expect(screen.queryByText(/Always do this for/)).toBeNull();
+    await fireEvent(screen.getAllByRole('switch').at(-1)!, 'valueChange', true);
+    await flush();
+    expect(screen.getByText('Always do this for Costa')).toBeTruthy();
+    expect(r.store().rules.some((x) => x.category_id === 'transfer')).toBe(true);
+    await fireEvent(screen.getAllByRole('switch').at(-1)!, 'valueChange', false);
+    await flush();
+    expect(r.store().rules.some((x) => x.category_id === 'transfer')).toBe(false);
+  });
   it('shows money in and transfers without category choices', async () => {
     await open('in');
     expect(screen.queryByText('Category')).toBeNull();

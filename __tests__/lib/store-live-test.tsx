@@ -183,6 +183,15 @@ describe('store in live mode', () => {
     expect(calls('transactions', 'update')[0][2]).toMatchObject({ is_transfer: true, category_id: 'transfer' });
   });
 
+  it('saves a transfer rule when asked, and removes it again', async () => {
+    const { store } = await renderStore();
+    await flush();
+    await act(async () => { await store().setTransfer('t3', true, true); });
+    expect(calls('rules', 'upsert')[0][2]).toMatchObject({ user_id: 'user-1', match: 'mr smith', category_id: 'transfer' });
+    await act(async () => { await store().setTransfer('t3', false, false); });
+    expect(calls('rules', 'delete')).toHaveLength(1);
+  });
+
   describe('sync', () => {
     it('runs the sync function and reloads', async () => {
       const { store } = await renderStore();
