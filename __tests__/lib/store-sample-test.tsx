@@ -180,7 +180,8 @@ describe('store in sample mode', () => {
   });
 
   it('reports errors from loading', async () => {
-    jest.spyOn(AsyncStorage, 'getItem').mockRejectedValueOnce(new Error('disk full')).mockRejectedValueOnce('plain string');
+    // The first read is the demo-mode flag; the next ones are the saved data.
+    jest.spyOn(AsyncStorage, 'getItem').mockResolvedValueOnce(null).mockRejectedValueOnce(new Error('disk full')).mockRejectedValueOnce('plain string');
     const { store } = await renderStore();
     await flush();
     expect(store().error).toBe('disk full');

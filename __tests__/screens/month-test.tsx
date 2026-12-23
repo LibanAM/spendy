@@ -28,7 +28,7 @@ const noForecast = () => ({ items: [], upcoming: [], totals: { total: 0, spendin
 const due = (name: string, date: string, key = name, category_id = 'bills', amount = 10) => ({ key, name, category_id, date, amount, approx: false, late: false });
 
 const row = (id: string, spent: number, budget: number | null, status: CategoryPeriod['status'] = 'ok', ratio: number | null = budget ? spent / budget : null): CategoryPeriod =>
-  ({ category_id: id, spent, budget, ratio, status, txn_ids: [], monthly_only: false });
+  ({ category_id: id, spent, pending: 0, budget, ratio, status, txn_ids: [], monthly_only: false });
 const summary = (categories: CategoryPeriod[]): PeriodSummary => ({
   kind: 'month', from: '2026-12-01', to: '2026-12-31', money_in: 0, money_out: 0, everyday_out: 0, bills_out: 0, total_budget: 100, categories,
 });
@@ -156,7 +156,7 @@ describe('This month screen', () => {
     expect(router.navigate).toHaveBeenCalledWith('/budgets');
   });
   it('shows a refresh error, and refreshing again clears it', async () => {
-    jest.spyOn(AsyncStorage, 'getItem').mockRejectedValueOnce(new Error('disk full'));
+    jest.spyOn(AsyncStorage, 'getItem').mockResolvedValueOnce(null).mockRejectedValueOnce(new Error('disk full')); // first read: the demo-mode flag
     await open();
     expect(screen.getByText('Couldn’t refresh: disk full')).toBeTruthy();
     const scroll = screen.root!;
