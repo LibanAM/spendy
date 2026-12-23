@@ -189,6 +189,21 @@ describe('detectTransfers', () => {
     ]);
     expect([...found].sort()).toEqual(['i', 'o']);
   });
+  it('allows up to five days, so a card repayment that shows late is still caught', () => {
+    const x2 = (id: string, a: string, d: string, amt: number) => ({ id, account_id: a, booking_date: d, amount: amt });
+    expect(detectTransfers([x2('o', 'bank', '2026-12-18', -412.3), x2('i', 'card', '2026-12-23', 412.3)]).size).toBe(2);
+    expect(detectTransfers([x2('o', 'bank', '2026-12-17', -412.3), x2('i', 'card', '2026-12-23', 412.3)]).size).toBe(0);
+  });
+  it('pairs each repayment with the closest matching inflow', () => {
+    const x2 = (id: string, a: string, d: string, amt: number) => ({ id, account_id: a, booking_date: d, amount: amt });
+    const found = detectTransfers([
+      x2('o1', 'bank', '2026-12-10', -50),
+      x2('o2', 'bank', '2026-12-14', -50),
+      x2('i2', 'card', '2026-12-14', 50),
+      x2('i1', 'card', '2026-12-11', 50),
+    ]);
+    expect(found.size).toBe(4);
+  });
   it('uses each inflow only once', () => {
     const found = detectTransfers([
       x('o1', 'a1', '2026-12-10', -100),

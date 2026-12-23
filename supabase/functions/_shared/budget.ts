@@ -220,9 +220,12 @@ export function periodFlow<T extends BudgetTxn>(txns: T[], from: ISODate, to: IS
     .sort((a, b) => (a.booking_date < b.booking_date ? 1 : a.booking_date > b.booking_date ? -1 : 0));
 }
 
+const TRANSFER_DAYS = 5;
+
 /**
  * Transfers between your own accounts: an outflow and an equal inflow on a
- * different account within 2 days. Returns the ids of both sides.
+ * different account within 5 days (a card repayment can take a few days to show
+ * on the card). Returns the ids of both sides.
  */
 export function detectTransfers(
   txns: { id: string; account_id: string; booking_date: ISODate; amount: number }[],
@@ -232,13 +235,13 @@ export function detectTransfers(
   const used = new Set<string>();
   for (const o of txns) {
     if (o.amount >= 0) continue;
-    const match = ins.find(
-      (i) =>
-        !used.has(i.id) &&
-        i.account_id !== o.account_id &&
-        Math.abs(i.amount + o.amount) < 0.005 &&
-        Math.abs(dayNum(i.booking_date) - dayNum(o.booking_date)) <= 2,
-    );
+    // The closest in time wins, so two same-amount payments pair up with their own repayment.
+    let match: (typeof txns)[number] | undefined;
+    for (const i of ins) {
+      if (used.has(i.id) || i.account_id === o.account_id || Math.abs(i.amount + o.amount) >= 0.005) continue;
+      const gap = Math.abs(dayNum(i.booking_date) - dayNum(o.booking_date));
+      if (gap <= TRANSFER_DAYS && (!match || gap < Math.abs(dayNum(match.booking_date) - dayNum(o.booking_date)))) match = i;
+    }
     if (match) {
       used.add(match.id);
       out.add(o.id);

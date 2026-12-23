@@ -164,7 +164,8 @@ export async function sync(db: SupabaseClient, userId: string) {
         pending: t.pending,
         category_id,
         category_locked: old?.category_locked ?? false,
-        is_transfer: old?.is_transfer ?? false,
+        // A rule that sends this payee to Transfer makes it one, unless you set it by hand.
+        is_transfer: old?.transfer_locked ? old.is_transfer : (old?.is_transfer ?? false) || category_id === 'transfer',
         transfer_locked: old?.transfer_locked ?? false,
       };
     });
