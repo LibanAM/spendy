@@ -1,3 +1,4 @@
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { act, fireEvent, screen } from '@testing-library/react-native';
 import { router } from 'expo-router';
 
@@ -14,7 +15,10 @@ const open = async (p: object) => {
   await flush();
   return r;
 };
-beforeEach(() => jest.clearAllMocks());
+beforeEach(async () => {
+  jest.clearAllMocks();
+  await AsyncStorage.clear(); // each test starts from the untouched sample data
+});
 
 describe('Category screen', () => {
   it('says when the category does not exist', async () => {
@@ -78,6 +82,41 @@ describe('Category screen', () => {
     await open({ id: 'bills' });
     expect(screen.getByText(/A monthly bill/)).toBeTruthy();
     expect(screen.queryByText('Line: that week’s share')).toBeNull();
+  });
+
+  it('explains a payment spread this month, and lists its share', async () => {
+    const r = await open({ id: 'bills' });
+    const water = r.store().transactions.find((t) => t.merchant === 'Thames Water' && t.booking_date === '2026-12-08')!;
+    await act(async () => { await r.store().setSpread(water.id, 12); });
+    expect(screen.getByText('Includes £2.70 spread from Thames Water')).toBeTruthy();
+    expect(screen.getByText('You paid £32.40 on 8 Dec. £2.70 of it counts this month, and 11 more months follow.')).toBeTruthy();
+    expect(screen.getByText('−£2.70')).toBeTruthy();
+    expect(screen.queryByText('Spread from earlier')).toBeNull();
+    await act(async () => { await r.store().setSpread(water.id, 2); });
+    expect(screen.getByText(/and 1 more month follows\.$/)).toBeTruthy();
+    expect(screen.queryByText(/listed with each week’s bills/)).toBeNull();
+  });
+
+  it('says why an everyday category’s weeks leave its shares out', async () => {
+    const r = await open({ id: 'shopping' });
+    expect(screen.queryByText(/listed with each week’s bills/)).toBeNull();
+    const amazon = r.store().transactions.find((t) => t.merchant === 'Amazon' && t.booking_date.startsWith('2026-12'))!;
+    await act(async () => { await r.store().setSpread(amazon.id, 3); });
+    expect(screen.getByText('Spread payments are listed with each week’s bills, so they aren’t in these bars.')).toBeTruthy();
+  });
+
+  it('lists shares of payments from earlier months apart from this month’s payments', async () => {
+    const r = await open({ id: 'bills' });
+    const count = () => screen.getByText(/^\d+ this month$/).props.children[0];
+    const before = count();
+    const paidIn = (merchant: string, date: string) => r.store().transactions.find((t) => t.merchant === merchant && t.booking_date === date)!.id;
+    await act(async () => { await r.store().setSpread(paidIn('Council Tax', '2026-11-05'), 2); });
+    expect(screen.getByText('Spread from earlier')).toBeTruthy();
+    expect(screen.getByText('1 payment')).toBeTruthy();
+    expect(screen.getByText('−£60.50')).toBeTruthy();
+    expect(count()).toBe(before);
+    await act(async () => { await r.store().setSpread(paidIn('Rent', '2026-11-01'), 6); });
+    expect(screen.getByText('2 payments')).toBeTruthy();
   });
 
   it('says when nothing was spent', async () => {

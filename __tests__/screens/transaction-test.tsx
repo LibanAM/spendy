@@ -71,7 +71,7 @@ describe('Transaction sheet', () => {
   });
   it('marks a payment as a transfer', async () => {
     const r = await open('out');
-    await fireEvent(screen.getAllByRole('switch')[1], 'valueChange', true);
+    await fireEvent(screen.getAllByRole('switch').at(-1)!, 'valueChange', true);
     await flush();
     expect(r.store().transactions.find((t) => t.id === 'out')!.is_transfer).toBe(true);
   });
@@ -86,6 +86,76 @@ describe('Transaction sheet', () => {
     await open('lost');
     expect(screen.getByText(/Pending/)).toBeTruthy();
   });
+  describe('spreading a payment', () => {
+    const spread = (r: Awaited<ReturnType<typeof open>>) => r.store().transactions.find((t) => t.id === 'yearly')!.spread_months;
+    const start = async (extra = {}) => {
+      mockFake.tables.transactions = { data: [txn('yearly', { booking_date: '2026-12-07', amount: '-600', merchant_name: 'Admiral', ...extra })] };
+      return open('yearly');
+    };
+
+    it('switches on at 12 months, shows the monthly share, and switches off', async () => {
+      const r = await start({ spread_months: null });
+      expect(screen.queryByText('Number of months')).toBeNull();
+      await fireEvent(screen.getByLabelText('Spread across months'), 'valueChange', true);
+      expect(spread(r)).toBe(12);
+      expect(screen.getByText('£50.00 a month')).toBeTruthy();
+      expect(screen.getByText('12 months')).toBeTruthy();
+      expect(screen.getByText('Dec 2026 (paid)')).toBeTruthy();
+      expect(screen.getByText('Nov 2027')).toBeTruthy();
+      expect(screen.getByText(/^Other counts £50\.00 a month from December, instead of £600\.00 all at once\. Money out still shows the full £600\.00/)).toBeTruthy();
+      await fireEvent(screen.getByLabelText('Spread across months'), 'valueChange', false);
+      expect(spread(r)).toBeNull();
+      expect(screen.queryByText('£50.00 a month')).toBeNull();
+    });
+
+    it('takes 3 or 6 months, with odd pennies in the first', async () => {
+      const r = await start({ amount: '-100', spread_months: 12 });
+      await fireEvent.press(screen.getByText('3'));
+      expect(spread(r)).toBe(3);
+      expect(screen.getByText('£33.33 a month')).toBeTruthy();
+      expect(screen.getByText('3 months, with £33.34 in the first')).toBeTruthy();
+    });
+
+    it('takes your own number of months, kept between 2 and 60', async () => {
+      const r = await start({ spread_months: 12 });
+      expect(screen.queryByLabelText('Number of months')).toBeNull();
+      await fireEvent.press(screen.getByText('Custom'));
+      const field = () => screen.getByLabelText('Number of months');
+      const type = async (n: string, how: 'blur' | 'submitEditing' = 'blur') => { await fireEvent.changeText(field(), n); await fireEvent(field(), how); };
+      await type('18');
+      expect(spread(r)).toBe(18);
+      expect(field().props.placeholder).toBe('18');
+      expect(screen.getByText('May 2028')).toBeTruthy();
+      await type('1', 'submitEditing');
+      expect(spread(r)).toBe(2);
+      await type('99');
+      expect(spread(r)).toBe(60);
+      await type(''); // left empty: nothing changes
+      expect(spread(r)).toBe(60);
+      await fireEvent.press(screen.getByText('6'));
+      expect(spread(r)).toBe(6);
+      expect(screen.queryByLabelText('Number of months')).toBeNull();
+    });
+
+    it('opens on your own number when you chose one before', async () => {
+      await start({ spread_months: 18 });
+      expect(screen.getByLabelText('Number of months').props.placeholder).toBe('18');
+    });
+
+    it('waits for a pending payment to clear', async () => {
+      await start({ pending: true });
+      expect(screen.getByText('You can spread this across months once it has cleared.')).toBeTruthy();
+      expect(screen.queryByLabelText('Spread across months')).toBeNull();
+    });
+
+    it('is only for spending', async () => {
+      await start({ category_id: 'savings' });
+      expect(screen.queryByText('Spread across months')).toBeNull();
+      await open('in');
+      expect(screen.queryByText('Spread across months')).toBeNull();
+    });
+  });
+
   it('closes with Done', async () => {
     await open('out');
     await fireEvent.press(screen.getByText('Done'));

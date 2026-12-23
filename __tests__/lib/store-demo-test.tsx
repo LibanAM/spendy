@@ -113,8 +113,11 @@ describe('demo mode', () => {
     mockFake.log.length = 0;
     await act(async () => { await store().setBudget('groceries', 999); });
     await act(async () => { await store().addCategory({ name: 'Pets', emoji: '🐶', color: '#000', monthly_budget: 5 }); });
+    const bill = store().transactions.find((t) => t.merchant === 'Council Tax')!;
+    await act(async () => { await store().setSpread(bill.id, 12); });
     expect(mockFake.log.filter((l) => l[1] === 'update' || l[1] === 'insert')).toEqual([]);
     expect(store().categories.find((c) => c.id === 'groceries')!.monthly_budget).toBe(999);
+    expect(store().transactions.find((t) => t.id === bill.id)!.spread_months).toBe(12);
   });
 
   it('does nothing harmful when there is no backend', async () => {

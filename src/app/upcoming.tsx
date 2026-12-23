@@ -116,6 +116,7 @@ export default function UpcomingScreen() {
                   />
                   <Txt size={12} weight="medium" tone={willBeOver ? 'over' : 'muted'}>
                     {willBeOver ? `${money(x.over)} over by the end of the month` : `${money(x.budget - x.forecast)} to spare by the end of the month`}
+                    {!current && x.spent > 0 ? ` · includes ${money(x.spent)} you’ve spread` : ''}
                   </Txt>
                 </View>
               );

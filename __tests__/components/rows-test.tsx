@@ -72,7 +72,7 @@ describe('CategoryRow', () => {
 });
 
 const week = (over: Partial<PeriodSummary> = {}): PeriodSummary => ({
-  kind: 'week', from: '2026-12-14', to: '2026-12-20', money_in: 0, money_out: 60, everyday_out: 60, bills_out: 0, total_budget: 100,
+  kind: 'week', from: '2026-12-14', to: '2026-12-20', money_in: 0, money_out: 60, spent: 60, everyday_out: 60, bills_out: 0, bill_ids: [], total_budget: 100,
   categories: [row({ spent: 60 }), row({ category_id: 'bills', budget: null, spent: 0 })], ...over,
 });
 
@@ -84,10 +84,10 @@ describe('WeekRow', () => {
     await fireEvent.press(screen.getByLabelText(/Week 3/));
     expect(onPress).toHaveBeenCalled();
   });
-  it('marks the current week and shows bills paid', async () => {
+  it('marks the current week and shows its bills', async () => {
     await render(<WeekRow s={week({ bills_out: 20 })} n={3} state="now" onPress={jest.fn()} />);
     expect(screen.getByText('Now')).toBeTruthy();
-    expect(screen.getByText(/bills paid £20.00/)).toBeTruthy();
+    expect(screen.getByText('£40.00 left · bills £20.00')).toBeTruthy();
   });
   it('shows overspend and missing budgets', async () => {
     await render(<WeekRow s={week({ categories: [row({ spent: 130 })] })} n={3} state="past" onPress={jest.fn()} />);
@@ -119,6 +119,22 @@ describe('TxnRow', () => {
     await render(<TxnRow t={t({ amount: 10, pending: true })} cat={label} showDate={false} />);
     expect(screen.getByText('Eating Out · Pending')).toBeTruthy();
     expect(screen.getByText('+£10.00')).toBeTruthy();
+  });
+  it('marks a payment spread over several months, keeping its full amount', async () => {
+    await render(<TxnRow t={t({ amount: -600, merchant: 'Admiral', spread_months: 12 })} cat={label} />);
+    expect(screen.getByText('−£600.00')).toBeTruthy();
+    expect(screen.getByText('over 12 months')).toBeTruthy();
+    expect(screen.getByText('Tue 15 Dec · Eating Out')).toBeTruthy();
+  });
+  it('shows one share of a spread payment, and what it is a share of', async () => {
+    const share = { ...t({ amount: -50, booking_date: '2027-01-01', merchant: 'Admiral', spread_months: 12 }), share: { n: 2, of: 12, total: 600, paid: '2026-12-07' } };
+    await render(<TxnRow t={share} cat={label} bank="Lloyds" />);
+    expect(screen.getByText('Spread')).toBeTruthy();
+    expect(screen.getByText('−£50.00')).toBeTruthy();
+    expect(screen.getByText('of £600.00')).toBeTruthy();
+    expect(screen.getByText('Month 2 of 12 · paid 7 Dec')).toBeTruthy();
+    await fireEvent.press(screen.getByText('Admiral'));
+    expect(router.push).toHaveBeenCalledWith({ pathname: '/transaction/[id]', params: { id: 'x1' } });
   });
   it('dims transfers', async () => {
     await render(<TxnRow t={t({ is_transfer: true })} cat={label} />);

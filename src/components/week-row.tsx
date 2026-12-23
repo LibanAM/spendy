@@ -21,7 +21,7 @@ export function WeekRow({ s, n, state, onPress }: { s: PeriodSummary; n: number;
   if (state === 'future') line = `Starts ${weekdayLabel(s.from)} ${rangeLabel(s.from, s.from)} · ${days(length)}`;
   else {
     line = !s.total_budget ? 'No budgets set' : over ? `${money(budgeted - s.total_budget)} over` : `${money(s.total_budget - budgeted)} left`;
-    if (s.bills_out > 0) line += ` · bills paid ${money(s.bills_out)}`;
+    if (s.bills_out > 0) line += ` · bills ${money(s.bills_out)}`;
   }
 
   return (

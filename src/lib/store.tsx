@@ -28,7 +28,7 @@ interface LocalState {
   categories: Category[];
   rules: Rule[];
   settings: Settings;
-  overrides: Record<string, { category_id?: string; is_transfer?: boolean }>;
+  overrides: Record<string, { category_id?: string; is_transfer?: boolean; spread_months?: number | null }>;
   recurring: RecurringSetting[];
 }
 
@@ -54,6 +54,8 @@ interface Store {
   deleteCategory(id: string): Promise<void>;
   recategorise(txnId: string, categoryId: string, remember: boolean): Promise<void>;
   setTransfer(txnId: string, isTransfer: boolean): Promise<void>;
+  /** Spread a payment over this many months, or null to count it all when it was paid. */
+  setSpread(txnId: string, months: number | null): Promise<void>;
   updateSettings(patch: Partial<Settings>): Promise<void>;
   saveRecurring(setting: RecurringSetting): Promise<void>;
   removeRecurring(key: string): Promise<void>;
@@ -133,14 +135,17 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const loadLive = useCallback(async (db: SupabaseClient, stale: () => boolean) => {
     // Six calendar months: enough for the monthly trend charts.
     const since = monthStart(addMonths(todayLondon(), -5));
-    const [c, t, a, r, s, run, rp, lg] = await Promise.all([
+    const columns = 'id, account_id, booking_date, amount, description, counterparty, merchant_name, category_id, is_transfer, pending, brand_domain, spread_months';
+    const [c, t, sp, a, r, s, run, rp, lg] = await Promise.all([
       db.from('categories').select('*').order('sort'),
       db
         .from('transactions')
-        .select('id, account_id, booking_date, amount, description, counterparty, merchant_name, category_id, is_transfer, pending, brand_domain')
+        .select(columns)
         .gte('booking_date', since)
         .order('booking_date', { ascending: false })
         .limit(5000),
+      // Every payment you've spread, however old: its shares can still be running.
+      db.from('transactions').select(columns).not('spread_months', 'is', null).order('booking_date', { ascending: false }),
       db.from('accounts').select('*'),
       db.from('rules').select('id, match, category_id'),
       db.from('settings').select('*').maybeSingle(),
@@ -149,11 +154,12 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       db.from('merchant_logos').select('domain').eq('status', 'found').limit(5000),
     ]);
     if (stale()) return;
-    const err = c.error ?? t.error ?? a.error ?? r.error ?? s.error ?? rp.error;
+    const err = c.error ?? t.error ?? sp.error ?? a.error ?? r.error ?? s.error ?? rp.error;
     if (err) throw new Error(err.message);
     setCategories((c.data ?? []).map((x) => ({ ...x, monthly_budget: x.monthly_budget == null ? null : Number(x.monthly_budget) })));
+    const rows = new Map([...(t.data ?? []), ...(sp.data ?? [])].map((x) => [x.id, x])); // a recent spread payment is in both lists
     setTransactions(
-      (t.data ?? []).map((x) => ({
+      [...rows.values()].map((x) => ({
         id: x.id,
         account_id: x.account_id,
         booking_date: x.booking_date,
@@ -164,6 +170,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         is_transfer: x.is_transfer,
         pending: x.pending,
         brand_domain: x.brand_domain,
+        spread_months: x.spread_months,
       })),
     );
     setAccounts((a.data ?? []).map((x) => ({ ...x, balance: x.balance == null ? null : Number(x.balance) })));
@@ -339,7 +346,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         if (remember && key) await check(live.from('rules').upsert({ user_id: userId, match: key, category_id: categoryId }, { onConflict: 'user_id,match' }));
       } else {
         const overrides = { ...local.current.overrides };
-        for (const id of affected) overrides[id] = { category_id: categoryId, is_transfer: categoryId === 'transfer' };
+        for (const id of affected) overrides[id] = { ...overrides[id], category_id: categoryId, is_transfer: categoryId === 'transfer' };
         await saveLocal({ overrides, rules: nextRules });
       }
     },
@@ -355,10 +362,24 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       if (live) {
         await check(live.from('transactions').update({ is_transfer: isTransfer, transfer_locked: true, category_id, category_locked: true }).eq('id', txnId));
       } else {
-        await saveLocal({ overrides: { ...local.current.overrides, [txnId]: { is_transfer: isTransfer, category_id } } });
+        const { overrides } = local.current;
+        await saveLocal({ overrides: { ...overrides, [txnId]: { ...overrides[txnId], is_transfer: isTransfer, category_id } } });
       }
     },
     [transactions, live, saveLocal],
+  );
+
+  const setSpread = useCallback<Store['setSpread']>(
+    async (txnId, months) => {
+      setTransactions((ts) => ts.map((t) => (t.id === txnId ? { ...t, spread_months: months } : t)));
+      if (live) {
+        await check(live.from('transactions').update({ spread_months: months }).eq('id', txnId));
+      } else {
+        const { overrides } = local.current;
+        await saveLocal({ overrides: { ...overrides, [txnId]: { ...overrides[txnId], spread_months: months } } });
+      }
+    },
+    [live, saveLocal],
   );
 
   const updateSettings = useCallback<Store['updateSettings']>(
@@ -423,10 +444,10 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const value = useMemo<Store>(
     () => ({
       ready, source, demo, userId, categories, transactions, accounts, rules, settings, recurring, lastSync, syncing, error,
-      setBudget, addCategory, updateCategory, deleteCategory, recategorise, setTransfer, updateSettings, saveRecurring, removeRecurring, setDemo, syncNow, refresh,
+      setBudget, addCategory, updateCategory, deleteCategory, recategorise, setTransfer, setSpread, updateSettings, saveRecurring, removeRecurring, setDemo, syncNow, refresh,
     }),
     [ready, source, demo, userId, categories, transactions, accounts, rules, settings, recurring, lastSync, syncing, error,
-      setBudget, addCategory, updateCategory, deleteCategory, recategorise, setTransfer, updateSettings, saveRecurring, removeRecurring, setDemo, syncNow, refresh],
+      setBudget, addCategory, updateCategory, deleteCategory, recategorise, setTransfer, setSpread, updateSettings, saveRecurring, removeRecurring, setDemo, syncNow, refresh],
   );
 
   const merchantDomains = useMemo(() => {

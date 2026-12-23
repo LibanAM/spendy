@@ -2,7 +2,7 @@ import { router, Stack, useLocalSearchParams } from 'expo-router';
 import { useMemo, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
 
-import { summariseWeek } from '@shared/budget';
+import { countedIn, summariseWeek } from '@shared/budget';
 import { daysBetween, monthEnd, monthStart, todayLondon, weeksOfMonth } from '@shared/week';
 
 import { DONE_BAR, KeyboardDoneBar } from '@/components/keyboard-done';
@@ -11,7 +11,7 @@ import { Bar, Button, Card, Divider, EmojiBadge, Heading, Num, Txt } from '@/com
 import { Fonts, Space, statusColour } from '@/constants/theme';
 import { useColours } from '@/hooks/use-theme';
 import { useCategoryTrend, useMonthSummary, useThisMonthStart } from '@/hooks/use-period';
-import { days, money, monthLabel, monthName, monthShortLabel, parseMoney, rangeLabel } from '@/lib/money';
+import { days, money, monthLabel, monthName, monthShortLabel, parseMoney, rangeLabel, shortDate } from '@/lib/money';
 import { useStore } from '@/lib/store';
 
 export default function CategoryDetail() {
@@ -51,7 +51,11 @@ export default function CategoryDetail() {
   const today = todayLondon();
   const isCurrent = start === thisMonth;
   const daysLeft = isCurrent && !range ? daysBetween(today, monthEnd(start)) + 1 : null;
-  const txns = transactions.filter((t) => row.txn_ids.includes(t.id)).sort((a, b) => b.booking_date.localeCompare(a.booking_date));
+  const counted = countedIn(transactions, range?.from ?? start, range?.to ?? monthEnd(start))
+    .filter((t) => row.txn_ids.includes(t.id))
+    .sort((a, b) => b.booking_date.localeCompare(a.booking_date));
+  const txns = counted.filter((t) => !t.share || t.share.n === 1);
+  const earlier = counted.filter((t) => t.share && t.share.n > 1); // shares of payments made in earlier months
   const shownTxns = showAll ? txns : txns.slice(0, 5);
   const colour = statusColour(c, row.status, cat.color);
   const left = row.budget != null ? row.budget - row.spent : null;
@@ -110,6 +114,15 @@ export default function CategoryDetail() {
           <Txt size={12} tone="faint">A monthly bill: it counts against the month, and weeks list it without a weekly budget.</Txt>
         )}
       </Card>
+
+      {txns.map((t) => t.share && (
+        <Card key={t.id} style={[styles.card, { marginTop: Space.md, gap: Space.xs }]}>
+          <Txt size={14} weight="semibold">Includes {money(-t.amount)} spread from {t.merchant}</Txt>
+          <Txt size={13} tone="muted">
+            You paid {money(t.share.total)} on {shortDate(t.share.paid)}. {money(-t.amount)} of it counts this month, and {t.share.of === 2 ? '1 more month follows' : `${t.share.of - 1} more months follow`}.
+          </Txt>
+        </Card>
+      ))}
 
       <Card style={[styles.card, { marginTop: Space.md }]}>
         {editing ? (
@@ -173,6 +186,9 @@ export default function CategoryDetail() {
             );
           })}
         </View>
+        {!cat.spread_monthly && counted.some((t) => t.share) && (
+          <Txt size={13} tone="muted">Spread payments are listed with each week’s bills, so they aren’t in these bars.</Txt>
+        )}
       </Card>
 
       <Card style={[styles.card, { marginTop: Space.md }]}>
@@ -202,6 +218,20 @@ export default function CategoryDetail() {
           </Txt>
         )}
       </Card>
+
+      {earlier.length > 0 && (
+        <>
+          <Heading right={<Txt size={13} tone="muted">{earlier.length === 1 ? '1 payment' : `${earlier.length} payments`}</Txt>}>Spread from earlier</Heading>
+          <Card>
+            {earlier.map((t, i) => (
+              <View key={t.id}>
+                {i > 0 && <Divider />}
+                <TxnRow t={t} cat={lookups.category(t.category_id)} bank={lookups.bank(t.account_id)} />
+              </View>
+            ))}
+          </Card>
+        </>
+      )}
 
       <Heading right={<Txt size={13} tone="muted">{txns.length} {range ? 'this week' : 'this month'}</Txt>}>Transactions</Heading>
       <Card>

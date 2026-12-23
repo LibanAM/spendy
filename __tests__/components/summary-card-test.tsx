@@ -10,7 +10,7 @@ const row = (id: string, spent: number, budget: number | null, status: CategoryP
   category_id: id, spent, pending: 0, budget, ratio: budget ? spent / budget : null, status, txn_ids: [], monthly_only: false,
 });
 const summary = (over: Partial<PeriodSummary> = {}): PeriodSummary => ({
-  kind: 'month', from: '2026-12-01', to: '2026-12-31', money_in: 2000, money_out: 700, everyday_out: 700, bills_out: 0, total_budget: 1000,
+  kind: 'month', from: '2026-12-01', to: '2026-12-31', money_in: 2000, money_out: 700, spent: 700, everyday_out: 700, bills_out: 0, bill_ids: [], total_budget: 1000,
   categories: [row('groceries', 300, 400), row('bills', 400, 600), row('unknown', 0, 0), row('mystery', 5, 10), row('nobudget', 9, null)], ...over,
 });
 
@@ -24,6 +24,11 @@ describe('SummaryCard', () => {
     expect(screen.getByText('71% used')).toBeTruthy();
     expect(screen.getByText('extra')).toBeTruthy();
     expect(screen.getByText('£2,000.00')).toBeTruthy();
+  });
+  it('counts a share of a spread payment as spent, and all of it as money out', async () => {
+    await render(<SummaryCard s={summary({ money_out: 1250 })} categories={DEFAULT_CATEGORIES} />);
+    expect(screen.getByText('£700.00')).toBeTruthy();
+    expect(screen.getByLabelText('Money out £1,250.00. Show all.')).toBeTruthy();
   });
   it('opens the lists behind Money in and Money out', async () => {
     await render(<SummaryCard s={summary()} categories={DEFAULT_CATEGORIES} />);

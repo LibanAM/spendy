@@ -17,7 +17,7 @@ jest.mock('@/hooks/use-period', () => {
     useMonthSummary: () => mockSummary,
     useWeeksOfMonth: (start: string) =>
       actual.weeksOfMonth(start).map((w: { from: string; to: string }) => ({
-        kind: 'week', ...w, money_in: 0, money_out: 0, everyday_out: 0, bills_out: 0, total_budget: 0, categories: [],
+        kind: 'week', ...w, money_in: 0, money_out: 0, spent: 0, everyday_out: 0, bills_out: 0, bill_ids: [], total_budget: 0, categories: [],
       })),
   };
 });
@@ -30,7 +30,7 @@ const due = (name: string, date: string, key = name, category_id = 'bills', amou
 const row = (id: string, spent: number, budget: number | null, status: CategoryPeriod['status'] = 'ok', ratio: number | null = budget ? spent / budget : null): CategoryPeriod =>
   ({ category_id: id, spent, pending: 0, budget, ratio, status, txn_ids: [], monthly_only: false });
 const summary = (categories: CategoryPeriod[]): PeriodSummary => ({
-  kind: 'month', from: '2026-12-01', to: '2026-12-31', money_in: 0, money_out: 0, everyday_out: 0, bills_out: 0, total_budget: 100, categories,
+  kind: 'month', from: '2026-12-01', to: '2026-12-31', money_in: 0, money_out: 0, spent: 0, everyday_out: 0, bills_out: 0, bill_ids: [], total_budget: 100, categories,
 });
 
 beforeEach(() => {

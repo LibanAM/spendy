@@ -70,6 +70,16 @@ describe('MoneyFlow', () => {
     expect(screen.getByText(/payments · transfers between your own accounts are left out/)).toBeTruthy();
     expect(screen.getByText('Tap a payment to see it or move it to another category.')).toBeTruthy();
   });
+  it('keeps a spread payment at its full amount, and says so', async () => {
+    params({ kind: 'out', month: monthStart(todayLondon()) });
+    const r = await renderStore(<MoneyFlow />);
+    await flush();
+    expect(screen.queryByText(/you’ve spread across months/)).toBeNull();
+    const rent = r.store().transactions.find((t) => t.merchant === 'Rent')!;
+    await act(async () => { await r.store().setSpread(rent.id, 12); });
+    expect(screen.getByText('−£650.00')).toBeTruthy();
+    expect(screen.getByText('Includes £650.00 you’ve spread across months. Spent counts only this month’s share of it.')).toBeTruthy();
+  });
   it('sorts by size when asked, and back to newest', async () => {
     params({ kind: 'out', month: monthStart(todayLondon()) });
     await renderStore(<MoneyFlow />);
