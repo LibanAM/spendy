@@ -193,7 +193,11 @@ export default function CategoryDetail() {
             );
           })}
         </View>
-        <WeeksGap gap={gap} />
+        {cat.spread_monthly ? (
+          <WeeksGap gap={gap} />
+        ) : gap !== 0 && (
+          <Txt size={13} tone="muted">Spread payments are listed with each week’s bills, so they aren’t in these bars.</Txt>
+        )}
       </Card>
 
       <Card style={[styles.card, { marginTop: Space.md }]}>

@@ -97,6 +97,15 @@ describe('Category screen', () => {
     expect(screen.queryByText('Spread from earlier')).toBeNull();
   });
 
+  it('says why an everyday category’s weeks leave a spread payment out', async () => {
+    const r = await open({ id: 'shopping' });
+    expect(screen.queryByText(/listed with each week’s bills/)).toBeNull();
+    const amazon = r.store().transactions.find((t) => t.merchant === 'Amazon' && t.booking_date.startsWith('2026-12'))!;
+    await act(async () => { await r.store().setSpread(amazon.id, 3); });
+    expect(screen.getByText('Spread payments are listed with each week’s bills, so they aren’t in these bars.')).toBeTruthy();
+    expect(screen.queryByText(/^Weeks show a spread payment/)).toBeNull();
+  });
+
   it('counts nothing in a later month, but shows the share in its week', async () => {
     const r = await open({ id: 'bills' });
     const tax = r.store().transactions.find((t) => t.merchant === 'Council Tax' && t.booking_date === '2026-11-05')!;
