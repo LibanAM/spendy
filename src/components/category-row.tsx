@@ -14,7 +14,7 @@ export function CategoryRow({ cat, row, forecast, onPress }: { cat: Category; ro
   const c = useColours();
   const colour = statusColour(c, row.status, cat.color);
   const left = row.budget != null ? row.budget - row.spent : null;
-  const pending = row.pending ?? 0;
+  const pending = row.pending;
   const pendingText = pending > 0 ? `${money(pending)} pending` : null;
   const willBeOver = !!forecast && forecast.over > 0;
   const more = forecast && row.budget
