@@ -12,6 +12,7 @@ import { Fonts, Radius, Space } from '@/constants/theme';
 import { useColours } from '@/hooks/use-theme';
 import { useUpcoming } from '@/hooks/use-upcoming';
 import { dayLabel, money, monthName, rangeLabel } from '@/lib/money';
+import { usePullToSync } from '@/hooks/use-pull-to-sync';
 import { useStore } from '@/lib/store';
 
 /** Payments that repeat: what is still due this month, or expected next month. */
@@ -20,6 +21,7 @@ export default function UpcomingScreen() {
   const insets = useSafeAreaInsets();
   const lookups = useTxnLookups();
   const { categories } = useStore();
+  const pullToSync = usePullToSync();
   const today = todayLondon();
   const thisMonth = monthStart(today);
   const [start, setStart] = useState(thisMonth);
@@ -34,6 +36,7 @@ export default function UpcomingScreen() {
 
   return (
     <ScrollView
+      refreshControl={pullToSync}
       style={{ backgroundColor: c.ground }}
       contentContainerStyle={{ paddingHorizontal: Space.lg, paddingBottom: insets.bottom + 60 }}>
       <View style={styles.header}>
