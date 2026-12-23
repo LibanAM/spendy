@@ -243,6 +243,15 @@ describe('budget alerts', () => {
     expect(calls('alerts_sent', 'insert')).toHaveLength(0);
   });
 
+  it('holds alerts while demo mode is on, and sends them once it is off', async () => {
+    setup({ demo_mode: true });
+    expect((await run()).body.alerts).toBe(0);
+    expect(global.fetch).not.toHaveBeenCalled();
+    expect(calls('alerts_sent', 'insert')).toHaveLength(0);
+    setup({ demo_mode: false });
+    expect((await run()).body.alerts).toBe(4);
+  });
+
   it('fails the run when the push service refuses', async () => {
     setup(null);
     (global.fetch as jest.Mock).mockResolvedValueOnce({ ok: false, status: 503, text: async () => 'down' });
@@ -329,6 +338,13 @@ describe('bank reconnect reminders', () => {
     expect((await run()).body.reminders).toBe(0);
     script.settings = [{ data: { notify_reconnect: true } }];
     jest.requireMock('@shared/week').londonHour.mockReturnValueOnce(3); // 3am: the module copy this sync loaded
+    expect((await run()).body.reminders).toBe(0);
+    expect(global.fetch).not.toHaveBeenCalled();
+    expect(calls('bank_reminders_sent', 'upsert')).toHaveLength(0);
+  });
+
+  it('holds the reminder while demo mode is on', async () => {
+    script.settings = [{ data: { demo_mode: true } }];
     expect((await run()).body.reminders).toBe(0);
     expect(global.fetch).not.toHaveBeenCalled();
     expect(calls('bank_reminders_sent', 'upsert')).toHaveLength(0);

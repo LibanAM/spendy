@@ -230,8 +230,13 @@ async function checkBudgets(db: SupabaseClient, userId: string, today: string, c
   return messages.length;
 }
 
-/** Sends to every registered phone. Returns false, sending nothing, when there is none yet. */
+/**
+ * Sends to every registered phone. Returns false, sending nothing, when there is
+ * none yet, or while demo mode is on (the caller holds the message until then).
+ */
 async function sendPush(db: SupabaseClient, userId: string, messages: { title: string; body: string; data: Record<string, string> }[]): Promise<boolean> {
+  const { data: demo } = await db.from('settings').select('demo_mode').eq('user_id', userId).maybeSingle();
+  if (demo?.demo_mode === true) return false;
   const { data: tokens } = await db.from('device_tokens').select('token').eq('user_id', userId);
   if (!tokens?.length) return false;
   const payload = messages.flatMap((m) => tokens.map((t) => ({ to: t.token, title: m.title, body: m.body, sound: 'default', data: m.data })));
