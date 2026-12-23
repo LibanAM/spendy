@@ -24,7 +24,7 @@ const ENDUTE_PORTAL = 'https://endute.com/connect';
 export default function Settings() {
   const c = useColours();
   const dark = useIsDark();
-  const { source, userId, accounts, lastSync, syncing, syncNow, settings, updateSettings, categories, deleteCategory, error } = useStore();
+  const { source, demo, setDemo, userId, accounts, lastSync, syncing, syncNow, settings, updateSettings, categories, deleteCategory, error } = useStore();
   const [push, setPush] = useState<PushState>('undetermined');
   const [busy, setBusy] = useState(false);
   const lock = useLock();
@@ -77,11 +77,42 @@ export default function Settings() {
       { text: 'Cancel', style: 'cancel' as const },
     ]);
 
+  const switchDemo = async (on: boolean) => {
+    try {
+      await setDemo(on);
+    } catch (e) {
+      Alert.alert('Couldn’t change demo mode', e instanceof Error ? e.message : String(e));
+    }
+  };
+
   return (
     <ScrollView style={{ backgroundColor: c.ground }} contentContainerStyle={{ padding: Space.lg, paddingBottom: 80 }}>
+      <SectionTitle>Demo mode</SectionTitle>
+      <Card style={demo ? { borderColor: c.warnBorder } : undefined}>
+        <View style={styles.setting}>
+          <EmojiBadge emoji="🎬" colour={demo ? c.warning : c.accent} size={34} />
+          <View style={{ flex: 1 }}>
+            <Txt weight="medium">{demo ? 'Demo mode is on' : 'Demo mode'}</Txt>
+            <Txt size={12} tone="muted">
+              {demo
+                ? 'You’re seeing made-up data. Your real transactions and balances are hidden.'
+                : 'Show made-up data instead of your own, to show Spendy to friends.'}
+            </Txt>
+          </View>
+          <Switch accessibilityLabel="Demo mode" value={demo} onValueChange={switchDemo} trackColor={{ true: c.accent }} />
+        </View>
+      </Card>
+      <Txt tone="faint" size={12} style={styles.note}>
+        {demo
+          ? 'Budget alerts and bank reminders are paused until you turn this off. Edits you make are kept in the demo only.'
+          : 'Your real data stays hidden and untouched while it’s on. It stays on if you close the app.'}
+      </Txt>
+
       <SectionTitle>Account</SectionTitle>
       <Card style={{ padding: Space.lg, gap: Space.md }}>
-        {source === 'live' ? (
+        {demo ? (
+          <Txt>Demo mode is on, so your own account isn’t shown. Turn it off to see it again.</Txt>
+        ) : source === 'live' ? (
           <>
             <Txt>Signed in. Your data syncs from your banks every 4 hours.</Txt>
             <Button title="Sign out" kind="secondary" onPress={signOut} />
@@ -116,7 +147,7 @@ export default function Settings() {
       </Card>
 
       {reconnected && <ReconnectedToast institution={reconnected} />}
-      <SectionTitle right={<Pressable onPress={() => WebBrowser.openBrowserAsync(ENDUTE_PORTAL)}><Txt tone="accent" weight="semibold" size={13}>Link a bank</Txt></Pressable>}>
+      <SectionTitle right={demo ? undefined : <Pressable onPress={() => WebBrowser.openBrowserAsync(ENDUTE_PORTAL)}><Txt tone="accent" weight="semibold" size={13}>Link a bank</Txt></Pressable>}>
         Linked banks
       </SectionTitle>
       <Card>
@@ -150,7 +181,7 @@ export default function Settings() {
         UK banks ask you to confirm access every 90 days. Tapping Reconnect opens Endute, where it takes about a minute and the bank’s own login page is used if needed. The app never sees your bank password.
         {lastSync ? ` Last synced ${new Date(lastSync).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' })}.` : ''}
       </Txt>
-      <Button title={syncing ? 'Syncing…' : 'Sync now'} kind="secondary" disabled={syncing} onPress={syncNow} />
+      <Button title={demo ? 'Sync paused in demo mode' : syncing ? 'Syncing…' : 'Sync now'} kind="secondary" disabled={syncing || demo} onPress={syncNow} />
       {error && <Txt tone="over" size={13} style={{ marginTop: Space.sm }}>{error}</Txt>}
 
       <SectionTitle>Alerts</SectionTitle>
@@ -264,7 +295,7 @@ export default function Settings() {
       )}
 
       <Txt tone="faint" size={12} style={[styles.note, { textAlign: 'center', marginTop: Space.xl }]}>
-        {source === 'sample' ? 'Sample data' : 'Live data'} · Follows your iPhone’s light or dark mode
+        {demo ? 'Demo mode' : source === 'sample' ? 'Sample data' : 'Live data'} · Follows your iPhone’s light or dark mode
       </Txt>
     </ScrollView>
   );
