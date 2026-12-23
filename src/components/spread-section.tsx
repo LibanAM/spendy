@@ -28,16 +28,6 @@ export function SpreadSection({ t, cat }: { t: Transaction; cat: CategoryLabel }
   const [custom, setCustom] = useState(over > 0 && !CHOICES.includes(over));
   const [text, setText] = useState('');
 
-  // The sync replaces pending payments with the final version, so a choice made now would be lost.
-  if (t.pending) {
-    return (
-      <>
-        <SectionTitle>Spread</SectionTitle>
-        <Txt size={13} tone="muted" style={{ paddingHorizontal: 2 }}>You can spread this across months once it has cleared.</Txt>
-      </>
-    );
-  }
-
   const choose = (months: number | null) => {
     setCustom(false);
     setSpread(t.id, months);
@@ -117,7 +107,7 @@ export function SpreadSection({ t, cat }: { t: Transaction; cat: CategoryLabel }
                 ))}
               </View>
               <View style={styles.between}>
-                <Txt size={12} tone="muted">{monthYear(t.booking_date)} (paid)</Txt>
+                <Txt size={12} tone="muted">{monthYear(t.booking_date)} ({t.pending ? 'pending' : 'paid'})</Txt>
                 <Txt size={12} tone="muted">{monthYear(shareDate(t.booking_date, over))}</Txt>
               </View>
             </View>
@@ -126,7 +116,9 @@ export function SpreadSection({ t, cat }: { t: Transaction; cat: CategoryLabel }
       </Card>
       {over > 0 && (
         <Txt size={12} tone="faint" style={{ marginTop: Space.sm, paddingHorizontal: 2 }}>
-          {cat.name} counts {money(rest)} a month from {paidIn}, instead of {money(-t.amount)} all at once. Money out still shows the full {money(-t.amount)} on the day it left your account.
+          {cat.name} counts {money(rest)} a month from {paidIn}, instead of {money(-t.amount)} all at once. Money out still shows the full {money(-t.amount)}{t.pending
+            ? '. This stays on when the payment clears, unless the final amount is very different.'
+            : ' on the day it left your account.'}
         </Txt>
       )}
     </>

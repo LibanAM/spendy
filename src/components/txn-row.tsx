@@ -78,9 +78,12 @@ export const TxnRow = memo(function TxnRow({
           )}
         </View>
         <Txt size={12} tone="faint" numberOfLines={1}>
-          {t.share
-            ? `Month ${t.share.n} of ${over} · paid ${shortDate(t.share.paid)}`
-            : [showDate ? dayLabel(t.booking_date) : null, cat.name, bank, t.pending ? 'Pending' : null].filter(Boolean).join(' · ')}
+          {[
+            ...(t.share
+              ? [`Month ${t.share.n} of ${over}`, `${t.pending ? '' : 'paid '}${shortDate(t.share.paid)}`]
+              : [showDate ? dayLabel(t.booking_date) : null, cat.name, bank]),
+            t.pending ? 'Pending' : null,
+          ].filter(Boolean).join(' · ')}
         </Txt>
       </View>
       <View style={{ alignItems: 'flex-end' }}>

@@ -24,6 +24,71 @@ export function makeQuery(result: Result, log: unknown[][], table: string) {
   return q;
 }
 
+type Row = Record<string, any>;
+
+/**
+ * A small working database: enough of Supabase's query builder to run the sync
+ * several times over the same rows and see what is left in them.
+ */
+export function memoryDb(tables: Record<string, Row[]>, defaults: Record<string, () => Row> = {}) {
+  const from = (name: string) => {
+    const rows = (tables[name] ??= []);
+    const where: ((r: Row) => boolean)[] = [];
+    let sort: ((a: Row, b: Row) => number) | undefined;
+    const hits = () => rows.filter((r) => where.every((test) => test(r))).sort(sort ?? (() => 0));
+    let run: () => unknown = hits;
+    const filter = (test: (a: any, b: any) => boolean) => (col: string, value: unknown) => {
+      where.push((r) => test(r[col], value));
+      return q;
+    };
+    const does = (work: (values: any) => void) => (values?: unknown) => {
+      run = () => work(values);
+      return q;
+    };
+    const first = () => {
+      const all = run;
+      run = () => (all() as Row[] | undefined)?.[0] ?? null;
+      return q;
+    };
+    const q: any = {
+      select: () => q,
+      eq: filter((a, b) => a === b),
+      gte: filter((a, b) => a >= b),
+      lt: filter((a, b) => a < b),
+      in: filter((a, b) => b.includes(a)),
+      not: (col: string, _is: string, value: unknown) => filter((a, b) => (a ?? null) !== b)(col, value),
+      order: (col: string, o?: { ascending: boolean }) => {
+        sort ??= (a, b) => (a[col] < b[col] ? -1 : 1) * (o?.ascending === false ? -1 : 1);
+        return q;
+      },
+      limit: () => q,
+      range: () => q,
+      single: first,
+      maybeSingle: first,
+      insert: does((values) => { rows.push(...[values].flat()); }),
+      update: does((values) => { hits().forEach((r) => Object.assign(r, values)); }),
+      delete: does(() => {
+        const gone = new Set(hits());
+        rows.splice(0, rows.length, ...rows.filter((r) => !gone.has(r)));
+      }),
+      upsert: does((values) => {
+        const list = [values].flat() as Row[];
+        const columns = [...new Set(list.flatMap((v) => Object.keys(v)))];
+        for (const v of list) {
+          // As Supabase does it: a column that any row names is written for every row.
+          const full = Object.fromEntries(columns.map((c) => [c, v[c] ?? null]));
+          const old = rows.find((r) => r.id === v.id);
+          if (old) Object.assign(old, full);
+          else rows.push({ ...defaults[name]?.(), ...full });
+        }
+      }),
+      then: (res: (v: Result) => unknown, rej: (e: unknown) => unknown) => Promise.resolve().then(() => ({ data: run() ?? null, error: null })).then(res, rej),
+    };
+    return q;
+  };
+  return { from };
+}
+
 export interface FakeSupabase {
   client: any;
   log: unknown[][];

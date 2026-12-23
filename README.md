@@ -178,6 +178,10 @@ tab. If one fails, `scripts/update.ps1` does the Supabase part from your PC.
   from the month it was paid (open it and switch on "Spread across months"). In
   a week its share is listed with the bills. Money out, the Transactions tab
   and the spreadsheet export keep the full amount, on the day it was paid.
+- **Pending payments** count straight away. When one clears, the bank replaces it
+  with a new entry, and what you chose on it (category, transfer, spread) moves
+  across: same account and payee, the same amount or within 5%, and dates up to
+  10 days apart (`_shared/pending.ts`).
 - **Money in** is shown for information and never raises a budget.
 - **Transfers** between your own accounts (equal and opposite, within 2 days)
   don't count as spending. You can mark or unmark any transaction.

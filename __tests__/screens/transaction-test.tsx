@@ -153,10 +153,14 @@ describe('Transaction sheet', () => {
       expect(screen.getByLabelText('Number of months').props.placeholder).toBe('18');
     });
 
-    it('waits for a pending payment to clear', async () => {
-      await start({ pending: true });
-      expect(screen.getByText('You can spread this across months once it has cleared.')).toBeTruthy();
-      expect(screen.queryByLabelText('Spread across months')).toBeNull();
+    it('works on a pending payment too, and says it stays on', async () => {
+      const r = await start({ pending: true });
+      expect(screen.queryByText(/stays on when the payment clears/)).toBeNull();
+      await fireEvent(screen.getByLabelText('Spread across months'), 'valueChange', true);
+      expect(spread(r)).toBe(12);
+      expect(mockFake.log).toContainEqual(['transactions', 'update', { spread_months: 12 }]);
+      expect(screen.getByText('Dec 2026 (pending)')).toBeTruthy();
+      expect(screen.getByText('Other counts £50.00 a month from December, instead of £600.00 all at once. Money out still shows the full £600.00. This stays on when the payment clears, unless the final amount is very different.')).toBeTruthy();
     });
 
     it('is only for spending', async () => {

@@ -136,6 +136,11 @@ describe('TxnRow', () => {
     await fireEvent.press(screen.getByText('Admiral'));
     expect(router.push).toHaveBeenCalledWith({ pathname: '/transaction/[id]', params: { id: 'x1' } });
   });
+  it('says when a spread payment is still pending', async () => {
+    const share = { ...t({ amount: -50, booking_date: '2026-12-07', spread_months: 12, pending: true }), share: { n: 1, of: 12, total: 600, paid: '2026-12-07' } };
+    await render(<TxnRow t={share} cat={label} />);
+    expect(screen.getByText('Month 1 of 12 · 7 Dec · Pending')).toBeTruthy();
+  });
   it('dims transfers', async () => {
     await render(<TxnRow t={t({ is_transfer: true })} cat={label} />);
     expect(screen.getByText('−£4.50')).toBeTruthy();
