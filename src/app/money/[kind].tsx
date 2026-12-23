@@ -2,7 +2,7 @@ import { Stack, useLocalSearchParams } from 'expo-router';
 import { useMemo, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 
-import { periodFlow } from '@shared/budget';
+import { periodFlow, spreadOver } from '@shared/budget';
 import { monthEnd, monthStart, todayLondon } from '@shared/week';
 
 import { TxnRow, useTxnLookups } from '@/components/txn-row';
@@ -29,6 +29,7 @@ export default function MoneyFlow() {
     [flow, order],
   );
   const total = rows.reduce((a, t) => a + Math.abs(t.amount), 0);
+  const spread = rows.reduce((a, t) => a + (spreadOver(t) ? -t.amount : 0), 0);
 
   return (
     <ScrollView style={{ backgroundColor: c.ground }} contentContainerStyle={{ padding: Space.lg, paddingBottom: 80 }}>
@@ -46,6 +47,9 @@ export default function MoneyFlow() {
           {rows.length === 1 ? '1 payment' : `${rows.length} payments`}
           {kind === 'out' ? ' · transfers between your own accounts are left out' : ''}
         </Txt>
+        {spread > 0 && (
+          <Txt size={13} tone="muted">Includes {money(spread)} you’ve spread across months. Spent counts only this month’s share of it.</Txt>
+        )}
       </Card>
 
       <View accessibilityRole="tablist" style={[styles.switch, { backgroundColor: c.surface, borderColor: c.border }]}>

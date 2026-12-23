@@ -169,6 +169,10 @@ tab. If one fails, `scripts/update.ps1` does the Supabase part from your PC.
 - **Monthly bills** (Bills and Subscriptions) count only against the month. A
   week lists what was paid in it but gives them no weekly budget, so rent
   never makes one week look over.
+- **A spread payment**, like yearly insurance, counts one equal share a month
+  from the month it was paid (open it and switch on "Spread across months"). In
+  a week its share is listed with the bills. Money out, the Transactions tab
+  and the spreadsheet export keep the full amount, on the day it was paid.
 - **Money in** is shown for information and never raises a budget.
 - **Transfers** between your own accounts (equal and opposite, within 2 days)
   don't count as spending. You can mark or unmark any transaction.

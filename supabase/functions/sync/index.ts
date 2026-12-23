@@ -245,14 +245,16 @@ async function checkBudgets(db: SupabaseClient, userId: string, today: string, c
   const { data: settings } = await db.from('settings').select('*').eq('user_id', userId).maybeSingle();
   const warnAt = Number(settings?.warn_at ?? 0.8);
 
-  const { data: txns } = await db
-    .from('transactions')
-    .select('id, booking_date, amount, category_id, is_transfer')
-    .eq('user_id', userId)
-    .gte('booking_date', start);
+  const columns = 'id, booking_date, amount, category_id, is_transfer, spread_months';
+  const [{ data: thisMonth }, { data: spread }] = await Promise.all([
+    db.from('transactions').select(columns).eq('user_id', userId).gte('booking_date', start),
+    // Every payment you've spread, however old: it can still have a share this month.
+    db.from('transactions').select(columns).eq('user_id', userId).not('spread_months', 'is', null),
+  ]);
+  const txns = new Map([...(thisMonth ?? []), ...(spread ?? [])].map((t) => [t.id, t])); // one spread this month is in both lists
   const summary = summariseMonth(
     start,
-    (txns ?? []).map((t) => ({ ...t, amount: Number(t.amount) })),
+    [...txns.values()].map((t) => ({ ...t, amount: Number(t.amount) })),
     cats.map((c) => ({ ...c, monthly_budget: c.monthly_budget == null ? null : Number(c.monthly_budget) })),
     warnAt,
   );

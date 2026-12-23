@@ -1,4 +1,4 @@
-import { fireEvent, screen } from '@testing-library/react-native';
+import { act, fireEvent, screen } from '@testing-library/react-native';
 import { router } from 'expo-router';
 
 import UpcomingScreen from '@/app/upcoming';
@@ -45,6 +45,15 @@ describe('Upcoming screen', () => {
     expect(screen.getByText('Rent')).toBeTruthy();
     await fireEvent.press(screen.getByText('This month'));
     expect(screen.getByText('Still to come in December')).toBeTruthy();
+  });
+
+  it('leaves room next month for the shares of payments you have spread', async () => {
+    const r = await open();
+    const water = r.store().transactions.find((t) => t.merchant === 'Thames Water' && t.booking_date === '2026-12-08')!;
+    await fireEvent.press(screen.getByText('Next month'));
+    expect(screen.queryByText(/you’ve spread/)).toBeNull();
+    await act(async () => { await r.store().setSpread(water.id, 12); });
+    expect(screen.getByText(/by the end of the month · includes £2\.70 you’ve spread$/)).toBeTruthy();
   });
 
   it('shows what has been paid so far, opening and closing the list', async () => {

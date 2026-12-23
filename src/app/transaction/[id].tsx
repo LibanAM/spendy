@@ -2,6 +2,10 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Switch, View } from 'react-native';
 
+import { isSpending } from '@shared/budget';
+
+import { SpreadSection } from '@/components/spread-section';
+import { useTxnLookups } from '@/components/txn-row';
 import { Button, Card, EmojiBadge, MerchantTile, Num, SectionTitle, Txt } from '@/components/ui';
 import { Radius, Space } from '@/constants/theme';
 import { useLogo } from '@/hooks/use-logo';
@@ -15,6 +19,7 @@ export default function TransactionSheet() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const { transactions, categories, accounts, recategorise, setTransfer } = useStore();
   const t = transactions.find((x) => x.id === id);
+  const lookups = useTxnLookups();
   const [remember, setRemember] = useState(true);
   const logo = useLogo(t?.brand_domain);
   if (!t) return <Txt style={{ padding: Space.xl }}>Transaction not found.</Txt>;
@@ -28,7 +33,11 @@ export default function TransactionSheet() {
   };
 
   return (
-    <ScrollView style={{ backgroundColor: c.ground }} contentContainerStyle={{ padding: Space.xl, paddingBottom: 60 }}>
+    <ScrollView
+      style={{ backgroundColor: c.ground }}
+      contentContainerStyle={{ padding: Space.xl, paddingBottom: 60 }}
+      keyboardShouldPersistTaps="handled"
+      automaticallyAdjustKeyboardInsets>
       <View style={{ alignItems: 'center', gap: 2, marginBottom: Space.lg }}>
         {logo && own && (
           <View style={{ marginBottom: Space.md }}>
@@ -89,6 +98,8 @@ export default function TransactionSheet() {
           </Card>
         </>
       )}
+
+      {isSpending(t) && <SpreadSection t={t} cat={lookups.category(t.category_id)} />}
 
       <SectionTitle>Transfer</SectionTitle>
       <Card style={styles.toggle}>

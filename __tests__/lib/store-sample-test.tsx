@@ -127,6 +127,23 @@ describe('store in sample mode', () => {
     await act(async () => { await store().setTransfer('missing', true); });
   });
 
+  it('remembers a spread payment, and keeps it when the payment is moved', async () => {
+    const { store } = await renderStore();
+    await flush();
+    const id = store().transactions.find((t) => t.merchant === 'Thames Water')!.id;
+    const now = (s = store()) => s.transactions.find((t) => t.id === id)!;
+    await act(async () => { await store().setSpread(id, 12); });
+    expect(now().spread_months).toBe(12);
+    await act(async () => { await store().recategorise(id, 'other', false); });
+    await act(async () => { await store().setTransfer(id, true); });
+    await act(async () => { await store().setTransfer(id, false); });
+    const restarted = await renderStore();
+    await flush();
+    expect(now(restarted.store())).toMatchObject({ category_id: 'other', is_transfer: false, spread_months: 12 });
+    await act(async () => { await restarted.store().setSpread(id, null); });
+    expect(now(restarted.store()).spread_months).toBeNull();
+  });
+
   it('updates settings', async () => {
     const { store } = await renderStore();
     await flush();

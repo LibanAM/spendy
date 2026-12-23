@@ -225,6 +225,25 @@ describe('budget alerts', () => {
     ]);
   });
 
+  it('counts only this month\'s share of payments you have spread, including older ones', async () => {
+    setup(null);
+    const paidNow = { ...spend('new', 'bills', '-600'), spread_months: 12 }; // £50 this month
+    script.transactions = [
+      { data: [] }, // recent payments, for transfers
+      { data: [paidNow] }, // this month
+      { data: [ // every spread payment
+        paidNow,
+        { ...spend('old', 'bills', '-480'), booking_date: '2026-03-05', spread_months: 12 }, // £40 this month
+        { ...spend('done', 'bills', '-480'), booking_date: '2025-03-05', spread_months: 12 }, // finished in February
+      ] },
+    ];
+    expect((await run()).body.alerts).toBe(1);
+    const [message] = JSON.parse((global.fetch as jest.Mock).mock.calls[0][1].body);
+    expect(message.title).toBe('Bills is at 90%');
+    expect(calls('transactions', 'gte').at(-1)!.slice(2)).toEqual(['booking_date', '2026-12-01']);
+    expect(calls('transactions', 'not')[0].slice(2)).toEqual(['spread_months', 'is', null]);
+  });
+
   it('respects the alert settings', async () => {
     setup({ warn_at: '0.8', notify_warning: false, notify_over: false });
     expect((await run()).body.alerts).toBe(0);

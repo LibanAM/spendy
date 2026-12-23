@@ -158,6 +158,24 @@ describe('store in live mode', () => {
     expect(calls('rules', 'upsert')).toHaveLength(1);
   });
 
+  it('spreads a payment in the backend, and stops', async () => {
+    const { store } = await renderStore();
+    await flush();
+    await act(async () => { await store().setSpread('t1', 12); });
+    expect(store().transactions.find((t) => t.id === 't1')!.spread_months).toBe(12);
+    await act(async () => { await store().setSpread('t1', null); });
+    expect(calls('transactions', 'update').map((l) => l[2])).toEqual([{ spread_months: 12 }, { spread_months: null }]);
+    expect(calls('transactions', 'eq').map((l) => l.slice(2))).toEqual([['id', 't1'], ['id', 't1']]);
+  });
+
+  it('asks for every payment you have spread, however old, without listing one twice', async () => {
+    mockFake.tables.transactions = { data: [txn('new', { spread_months: 12 }), txn('old', { booking_date: '2026-02-01', spread_months: 24 })] };
+    const { store } = await renderStore();
+    await flush();
+    expect(calls('transactions', 'not')[0].slice(2)).toEqual(['spread_months', 'is', null]);
+    expect(store().transactions.map((t) => [t.id, t.spread_months])).toEqual([['new', 12], ['old', 24]]);
+  });
+
   it('marks a transfer in the backend', async () => {
     const { store } = await renderStore();
     await flush();

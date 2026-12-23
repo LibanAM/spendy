@@ -56,7 +56,7 @@ export function SummaryCard({
           {s.total_budget > 0 && <Txt size={13} style={{ color: c.summaryMuted }}>of {money(s.total_budget)}</Txt>}
         </View>
         <Num size={40} tone="inverse" style={{ marginTop: 4, letterSpacing: -1 }}>
-          {money(month ? s.money_out : s.everyday_out)}
+          {money(month ? s.spent : s.everyday_out)}
         </Num>
         <View
           style={[styles.track, { backgroundColor: c.summaryTrack }]}

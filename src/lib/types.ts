@@ -36,6 +36,8 @@ export interface Transaction {
   is_transfer: boolean;
   pending: boolean;
   brand_domain: string | null;
+  /** Months you've spread it over, counting the one it was paid in. Empty: not spread. */
+  spread_months?: number | null;
 }
 
 export interface Rule {
