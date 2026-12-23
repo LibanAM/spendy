@@ -1,7 +1,11 @@
 // App state. Two modes:
 //  - 'sample': made-up data, edits saved on the phone. Used until the
-//    backend is set up and you've signed in.
+//    backend is set up and you've signed in, and whenever demo mode is on.
 //  - 'live': reads and writes your Supabase backend, which syncs Endute.
+//
+// Demo mode (for showing the app to friends) forces 'sample' even when signed
+// in. It is remembered on the phone, and mirrored to settings.demo_mode so the
+// sync job holds alerts instead of sending real figures.
 
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import type { SupabaseClient } from '@supabase/supabase-js';
@@ -17,6 +21,7 @@ import { supabase } from './supabase';
 import type { Account, Category, DataSource, Rule, Settings, Transaction } from './types';
 
 const LOCAL_KEY = 'spendy/local-v1';
+const DEMO_KEY = 'spendy/demo-v1';
 const DEFAULT_SETTINGS: Settings = { warn_at: 0.8, notify_warning: true, notify_over: true, notify_reconnect: true };
 
 interface LocalState {
@@ -30,6 +35,8 @@ interface LocalState {
 interface Store {
   ready: boolean;
   source: DataSource;
+  /** Demo mode: made-up data is shown even though you're signed in. */
+  demo: boolean;
   userId: string | null;
   categories: Category[];
   transactions: Transaction[];
@@ -50,6 +57,7 @@ interface Store {
   updateSettings(patch: Partial<Settings>): Promise<void>;
   saveRecurring(setting: RecurringSetting): Promise<void>;
   removeRecurring(key: string): Promise<void>;
+  setDemo(on: boolean): Promise<void>;
   syncNow(): Promise<void>;
   refresh(): Promise<void>;
 }
@@ -75,9 +83,14 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [syncing, setSyncing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [authChecked, setAuthChecked] = useState(!supabase);
+  const [demo, setDemoState] = useState(false);
+  const [demoChecked, setDemoChecked] = useState(false);
+  // What the backend last said demo_mode was (null: not known yet).
+  const serverDemo = useRef<boolean | null>(null);
+  const [loadedAt, setLoadedAt] = useState(0); // bumps after each live load, so the effect below sees serverDemo
   const local = useRef<LocalState>({ categories: DEFAULT_CATEGORIES, rules: [], settings: DEFAULT_SETTINGS, overrides: {}, recurring: [] });
 
-  const source: DataSource = supabase && userId ? 'live' : 'sample';
+  const source: DataSource = supabase && userId && !demo ? 'live' : 'sample';
 
   // ---------- loading ----------
 
@@ -132,19 +145,43 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     setAccounts((a.data ?? []).map((x) => ({ ...x, balance: x.balance == null ? null : Number(x.balance) })));
     setRules(r.data ?? []);
     setRecurring((rp.data ?? []).map((x) => ({ ...x, amount: x.amount == null ? null : Number(x.amount) })));
+    serverDemo.current = s.data ? s.data.demo_mode === true : false;
     if (s.data) setSettings({ warn_at: Number(s.data.warn_at), notify_warning: s.data.notify_warning, notify_over: s.data.notify_over, notify_reconnect: s.data.notify_reconnect ?? true });
     setLastSync(run.data?.last_synced_at ?? null);
   }, []);
 
   const refresh = useCallback(async () => {
     try {
-      if (supabase && userId) await loadLive(supabase);
-      else await loadSample();
+      if (supabase && userId && !demo) {
+        await loadLive(supabase);
+        setLoadedAt((n) => n + 1);
+      } else await loadSample();
       setError(null);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     }
-  }, [userId, loadLive, loadSample]);
+  }, [userId, demo, loadLive, loadSample]);
+
+  // Demo mode is remembered on the phone, so it is still on after a restart.
+  useEffect(() => {
+    AsyncStorage.getItem(DEMO_KEY)
+      .then((v) => setDemoState(v === 'true'))
+      .catch(() => {})
+      .finally(() => setDemoChecked(true));
+  }, []);
+
+  // Tell the backend, so the sync job holds alerts while demo mode is on. This
+  // repeats on the next launch if it failed (for instance, no signal).
+  useEffect(() => {
+    if (!supabase || !userId || !demoChecked) return;
+    if (serverDemo.current === demo || (serverDemo.current === null && !demo)) return;
+    const db = supabase;
+    db.from('settings')
+      .upsert({ user_id: userId, demo_mode: demo }, { onConflict: 'user_id' })
+      .then(({ error: e }) => {
+        if (!e) serverDemo.current = demo;
+      });
+  }, [userId, demo, demoChecked, loadedAt]);
 
   useEffect(() => {
     if (!supabase) return;
@@ -156,9 +193,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     return () => sub.subscription.unsubscribe();
   }, []);
 
-  // First load waits for the saved sign-in, so live users never see sample data flash.
+  // First load waits for the saved sign-in and the demo flag, so live users never see sample data flash.
   useEffect(() => {
-    if (!authChecked) return;
+    if (!authChecked || !demoChecked) return;
     let cancelled = false;
     (async () => {
       await refresh();
@@ -167,7 +204,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     return () => {
       cancelled = true;
     };
-  }, [authChecked, refresh]);
+  }, [authChecked, demoChecked, refresh]);
 
   // ---------- writes ----------
 
@@ -324,6 +361,16 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     [recurring, live, saveLocal],
   );
 
+  const setDemo = useCallback<Store['setDemo']>(async (on) => {
+    // Clear what's on screen first, so real figures never linger while the demo data loads.
+    if (on) {
+      setTransactions([]);
+      setAccounts([]);
+    }
+    setDemoState(on);
+    await AsyncStorage.setItem(DEMO_KEY, String(on));
+  }, []);
+
   const syncNow = useCallback(async () => {
     setSyncing(true);
     setError(null);
@@ -344,11 +391,11 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 
   const value = useMemo<Store>(
     () => ({
-      ready, source, userId, categories, transactions, accounts, rules, settings, recurring, lastSync, syncing, error,
-      setBudget, addCategory, updateCategory, deleteCategory, recategorise, setTransfer, updateSettings, saveRecurring, removeRecurring, syncNow, refresh,
+      ready, source, demo, userId, categories, transactions, accounts, rules, settings, recurring, lastSync, syncing, error,
+      setBudget, addCategory, updateCategory, deleteCategory, recategorise, setTransfer, updateSettings, saveRecurring, removeRecurring, setDemo, syncNow, refresh,
     }),
-    [ready, source, userId, categories, transactions, accounts, rules, settings, recurring, lastSync, syncing, error,
-      setBudget, addCategory, updateCategory, deleteCategory, recategorise, setTransfer, updateSettings, saveRecurring, removeRecurring, syncNow, refresh],
+    [ready, source, demo, userId, categories, transactions, accounts, rules, settings, recurring, lastSync, syncing, error,
+      setBudget, addCategory, updateCategory, deleteCategory, recategorise, setTransfer, updateSettings, saveRecurring, removeRecurring, setDemo, syncNow, refresh],
   );
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;

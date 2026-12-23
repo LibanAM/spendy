@@ -156,7 +156,7 @@ describe('This month screen', () => {
     expect(router.navigate).toHaveBeenCalledWith('/budgets');
   });
   it('shows a refresh error, and refreshing again clears it', async () => {
-    jest.spyOn(AsyncStorage, 'getItem').mockRejectedValueOnce(new Error('disk full'));
+    jest.spyOn(AsyncStorage, 'getItem').mockResolvedValueOnce(null).mockRejectedValueOnce(new Error('disk full')); // first read: the demo-mode flag
     await open();
     expect(screen.getByText('Couldn’t refresh: disk full')).toBeTruthy();
     const scroll = screen.root!;
