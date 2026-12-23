@@ -115,6 +115,11 @@ supabase secrets set OWNER_USER_ID=<your user id>
 
 Tap **Sync now** in Settings. Your real transactions replace the sample data.
 
+The first sync reads about three months. Anything older that the bank holds is brought
+in after that, about three months at a time (newest first, up to a minute per sync), so a
+long history takes a sync or two; tap **Sync now** again to finish sooner. How far back
+each account has got is kept in `accounts.history_from`.
+
 ### 4. Optional: instant updates
 
 In the Endute portal → Webhooks, add

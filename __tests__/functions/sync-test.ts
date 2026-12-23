@@ -97,7 +97,7 @@ describe('who may run the sync', () => {
 describe('recording the run', () => {
   it('stores success details', async () => {
     const r = await run();
-    expect(r.body).toEqual({ accounts: 0, newTransactions: 0, transfersMarked: 0, alerts: 0, reminders: 0, logos: { skipped: 'LOGO_DEV_SECRET_KEY is not set' } });
+    expect(r.body).toEqual({ accounts: 0, newTransactions: 0, history: { added: 0, accountsLeft: 0, oldest: null }, transfersMarked: 0, alerts: 0, reminders: 0, logos: { skipped: 'LOGO_DEV_SECRET_KEY is not set' } });
     expect(calls('sync_runs', 'update')[0][2]).toMatchObject({ ok: true, new_transactions: 0 });
   });
   it('stores failures, for errors and for other throwables', async () => {
@@ -168,6 +168,126 @@ describe('fetching and saving transactions', () => {
     script.categories = [{ data: null }];
     script.transactions = [{ data: null }, { data: null }, { data: null }, { data: null }, { data: null }];
     expect((await run()).status).toBe(200);
+  });
+});
+
+describe('bringing in older history', () => {
+  const old = (id: string, date: string, over: Record<string, unknown> = {}) => etxn(id, { booking_date: date, value_date: date, ...over });
+  const withHistory = (oldest: string | null) => ({ ...acct('a1'), oldest_booking_date: oldest });
+  function setUp(historyFrom: string | null, savedOldest: string | null = null) {
+    mockEndute.accounts.mockResolvedValue([withHistory('2026-06-01')]);
+    mockEndute.transactions.mockImplementation(async (_id: string, _from: string, opts?: { to?: string }) => {
+      if (!opts) return [];
+      return opts.to === '2026-09-21' ? [old('o1', '2026-08-01'), old('o2', '2026-07-04', { amount: '+20.00' })] : [old('o3', '2026-06-10')];
+    });
+    script.accounts = [{ data: null }, { data: [{ id: 'a1', history_from: historyFrom }] }];
+    script.transactions = [
+      { data: { booking_date: '2026-12-10' } }, // latest stored payment
+      { data: null }, // drop pending
+      ...(historyFrom ? [] : [{ data: savedOldest ? { booking_date: savedOldest } : null }]), // oldest stored payment
+      { data: [] },
+    ];
+  }
+
+  it('reads what the bank holds from before the saved history, three months at a time, newest first', async () => {
+    setUp('2026-09-22');
+    const r = await run();
+    expect(mockEndute.transactions).toHaveBeenCalledWith('a1', '2026-06-22', { to: '2026-09-21', pending: false });
+    expect(mockEndute.transactions).toHaveBeenCalledWith('a1', '2026-06-01', { to: '2026-06-21', pending: false }); // stops at what the bank holds
+    expect(r.body.history).toEqual({ added: 3, accountsLeft: 0, oldest: '2026-06-01' });
+    expect(calls('accounts', 'update').map((c) => c[2])).toEqual([{ history_from: '2026-06-22' }, { history_from: '2026-06-01' }]);
+    const saved = calls('transactions', 'upsert').flatMap((c) => c[2] as { id: string; pending: boolean }[]);
+    expect(saved.map((x) => x.id)).toEqual(['o1', 'o2', 'o3']);
+  });
+
+  it('starts from the oldest saved payment when no step has been recorded yet', async () => {
+    setUp(null, '2026-09-22');
+    await run();
+    expect(mockEndute.transactions).toHaveBeenCalledWith('a1', '2026-06-22', { to: '2026-09-21', pending: false });
+  });
+
+  it('does nothing when the saved history already reaches back as far as the bank holds', async () => {
+    setUp('2026-06-01');
+    const r = await run();
+    expect(r.body.history).toEqual({ added: 0, accountsLeft: 0, oldest: null });
+    expect(mockEndute.transactions).toHaveBeenCalledTimes(1);
+    expect(calls('accounts', 'update')).toHaveLength(0);
+  });
+
+  it('waits for the first sync to save something before reading older history', async () => {
+    setUp(null, null);
+    expect((await run()).body.history.added).toBe(0);
+    expect(mockEndute.transactions).toHaveBeenCalledTimes(1); // just the ordinary read
+  });
+
+  it('skips an account the bank has no history for yet', async () => {
+    setUp(null, null);
+    mockEndute.accounts.mockResolvedValue([withHistory(null)]);
+    expect((await run()).body.history.added).toBe(0);
+    expect(mockEndute.transactions).toHaveBeenCalledTimes(1);
+  });
+
+  it('stops when time runs out and records how far it got, so the next sync carries on from there', async () => {
+    setUp('2026-09-22');
+    let clock = Date.parse('2026-12-21T12:00:00Z');
+    jest.spyOn(Date, 'now').mockImplementation(() => clock);
+    const read = mockEndute.transactions.getMockImplementation()!;
+    mockEndute.transactions.mockImplementation(async (...a: [string, string, { to?: string }?]) => {
+      if (a[2]) clock += 120_000;
+      return read(...a);
+    });
+    const r = await run();
+    expect(r.body.history).toMatchObject({ added: 2, accountsLeft: 1, oldest: '2026-06-22' });
+    expect(calls('accounts', 'update').map((c) => c[2])).toEqual([{ history_from: '2026-06-22' }]);
+  });
+
+  it('keeps categories and transfer choices you set by hand on payments it already holds', async () => {
+    setUp('2026-09-22');
+    script.transactions = [
+      { data: { booking_date: '2026-12-10' } },
+      { data: null },
+      { data: [{ id: 'o1', category_locked: true, transfer_locked: false, category_id: 'mine', is_transfer: false }] },
+      { data: null },
+      { data: [] },
+    ];
+    const r = await run();
+    expect(r.body.history.added).toBe(2); // o1 was already there
+    const saved = calls('transactions', 'upsert')[0][2] as { id: string; category_id: string }[];
+    expect(saved.find((x) => x.id === 'o1')!.category_id).toBe('mine');
+  });
+
+  it('works out where to start when the saved step cannot be read, and covers several accounts', async () => {
+    setUp(null, '2026-09-22');
+    script.accounts = [{ data: null }];
+    mockEndute.accounts.mockResolvedValue([withHistory('2026-06-01'), { ...acct('a2'), oldest_booking_date: '2026-08-01' }]);
+    const latest = { data: { booking_date: '2026-12-10' } };
+    const oldest = { data: { booking_date: '2026-09-22' } };
+    const none = { data: [] };
+    // both accounts' ordinary reads, then for each: its oldest payment, then two steps (a lookup and a save each) for a1 and one for a2
+    script.transactions = [latest, { data: null }, latest, { data: null }, oldest, none, { data: null }, none, { data: null }, oldest, none, { data: null }, none];
+    const r = await run();
+    expect(r.body.history.oldest).toBe('2026-06-01'); // not the later start of the second account
+    expect(mockEndute.transactions).toHaveBeenCalledWith('a2', '2026-08-01', { to: '2026-09-21', pending: false });
+  });
+
+  it('fails the run when recent payments cannot be read for transfers', async () => {
+    setUp('2026-06-01');
+    script.transactions = [{ data: { booking_date: '2026-12-10' } }, { data: null }, { error: { message: 'boom' } }];
+    expect((await run()).body.error).toBe('reading recent payments: boom');
+  });
+
+  it('looks for transfers across the older days too', async () => {
+    setUp('2026-09-22');
+    await run();
+    expect(calls('transactions', 'gte').some((c) => c[2] === 'booking_date' && c[3] === '2026-05-27')).toBe(true);
+  });
+
+  it('asks which payments it holds in small batches, so the request address stays short', async () => {
+    mockEndute.accounts.mockResolvedValue([acct('a1')]);
+    mockEndute.transactions.mockResolvedValue(Array.from({ length: 320 }, (_, i) => etxn(`t${i}`)));
+    script.transactions = [{ data: null }, { data: null }, { data: [] }];
+    await run();
+    expect(calls('transactions', 'in').map((c) => (c[3] as string[]).length)).toEqual([150, 150, 20]);
   });
 });
 
@@ -399,6 +519,13 @@ describe('shop logos', () => {
     await run();
     const saved = calls('transactions', 'upsert').find((c) => Array.isArray(c[2]))![2] as Record<string, unknown>[];
     expect(saved.map((r) => r.brand_confidence)).toEqual([1, null]);
+  });
+
+  it('reports a failed read of the shops without stopping the sync', async () => {
+    script.transactions = [{ data: [] }, { data: [] }, { data: [] }, { error: { message: 'down' } }]; // transfers, this month's budgets (two reads), then the shops
+    const r = await run();
+    expect(r.status).toBe(200);
+    expect(r.body.logos).toEqual({ error: 'reading shops: down' });
   });
 
   it('looks up each new shop once and keeps the logo and the answer', async () => {

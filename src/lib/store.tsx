@@ -12,8 +12,8 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 
 import { ruleKeyFor } from '@shared/categorise';
+import { fetchAll } from '@shared/paged';
 import type { RecurringSetting } from '@shared/recurring';
-import { addMonths, monthStart, todayLondon } from '@shared/week';
 
 import { DEFAULT_CATEGORIES, OLD_BUILTIN_LOOK, SYSTEM_CATEGORIES, slugify } from './categories';
 import { SAMPLE_ACCOUNTS, buildSampleTransactions } from './sample-data';
@@ -138,17 +138,12 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const loadLive = useCallback(async (db: SupabaseClient, stale: () => boolean) => {
-    // Six calendar months: enough for the monthly trend charts.
-    const since = monthStart(addMonths(todayLondon(), -5));
     const columns = 'id, account_id, booking_date, amount, description, counterparty, merchant_name, category_id, is_transfer, pending, brand_domain, spread_months';
     const [c, t, sp, a, r, s, run, rp, lg] = await Promise.all([
       db.from('categories').select('*').order('sort'),
-      db
-        .from('transactions')
-        .select(columns)
-        .gte('booking_date', since)
-        .order('booking_date', { ascending: false })
-        .limit(5000),
+      // Every payment the bank has given us, newest first. The database returns at most
+      // 1,000 rows a request, so this reads page by page.
+      fetchAll((from, to) => db.from('transactions').select(columns).order('booking_date', { ascending: false }).order('id').range(from, to)),
       // Every payment you've spread, however old: its shares can still be running.
       db.from('transactions').select(columns).not('spread_months', 'is', null).order('booking_date', { ascending: false }),
       db.from('accounts').select('*'),
@@ -156,13 +151,13 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       db.from('settings').select('*').maybeSingle(),
       db.from('accounts').select('last_synced_at').order('last_synced_at', { ascending: false }).limit(1).maybeSingle(),
       db.from('recurring_payments').select('key, name, category_id, cadence, amount, next_date, enabled, amount_mode, manual'),
-      db.from('merchant_logos').select('domain').eq('status', 'found').limit(5000),
+      fetchAll((from, to) => db.from('merchant_logos').select('domain').eq('status', 'found').order('domain').range(from, to)),
     ]);
     if (stale()) return;
     const err = c.error ?? t.error ?? sp.error ?? a.error ?? r.error ?? s.error ?? rp.error;
     if (err) throw new Error(err.message);
     setCategories((c.data ?? []).map((x) => ({ ...x, monthly_budget: x.monthly_budget == null ? null : Number(x.monthly_budget) })));
-    const rows = new Map([...(t.data ?? []), ...(sp.data ?? [])].map((x) => [x.id, x])); // a recent spread payment is in both lists
+    const rows = new Map([...t.data!, ...(sp.data ?? [])].map((x) => [x.id, x])); // a spread payment is in both lists
     setTransactions(
       [...rows.values()].map((x) => ({
         id: x.id,
