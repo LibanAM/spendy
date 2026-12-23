@@ -91,6 +91,13 @@ export const Fonts = {
 export const Space = { xs: 4, sm: 8, md: 12, lg: 16, xl: 24, xxl: 32 } as const;
 export const Radius = { sm: 8, md: 14, lg: 20, pill: 999 } as const;
 
+/** A slightly darker shade of a #RRGGBB colour: how pending money shows in a bar. */
+export function darken(hex: string, factor = 0.78) {
+  const n = parseInt(hex.slice(1), 16);
+  const part = (shift: number) => Math.round(((n >> shift) & 255) * factor).toString(16).padStart(2, '0');
+  return `#${part(16)}${part(8)}${part(0)}`.toUpperCase();
+}
+
 /** Colour for a category's bar given its status (pastel; text uses c.over / c.warning). */
 export function statusColour(c: Colours, status: 'none' | 'ok' | 'warning' | 'over', base: string) {
   if (status === 'over') return c.overBar;

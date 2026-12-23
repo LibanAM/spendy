@@ -63,6 +63,21 @@ describe('savings and investments', () => {
   });
 });
 
+describe('pending payments', () => {
+  const p = (id: string, amount: number, pending: boolean): BudgetTxn => ({ ...t(id, '2026-12-10', amount, 'groceries'), pending });
+  it('are counted in spending, and totalled apart', () => {
+    const m = summariseMonth('2026-12-01', [p('a', -40, false), p('b', -12.5, true), p('c', -7.5, true)], cats, 0.8);
+    const g = m.categories.find((r) => r.category_id === 'groceries')!;
+    expect(g.spent).toBe(60);
+    expect(g.pending).toBe(20);
+    expect(m.money_out).toBe(60);
+  });
+  it('are zero when nothing is pending', () => {
+    const m = summariseMonth('2026-12-01', txns, cats, 0.8);
+    expect(m.categories.every((r) => r.pending === 0)).toBe(true);
+  });
+});
+
 describe('summariseWeek', () => {
   const w = summariseWeek('2026-12-14', '2026-12-20', txns, cats, 0.8);
   it('shares the budget by days and keeps bills out of weekly budgets', () => {
