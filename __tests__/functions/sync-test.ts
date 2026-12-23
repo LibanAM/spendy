@@ -409,27 +409,44 @@ describe('shop logos', () => {
     expect(mockFetchLogo).toHaveBeenCalledWith('tesco.com', 'sk_test');
     expect(mockUpload).toHaveBeenCalledWith('merchant-logos', 'tesco.com.webp', bytes, { contentType: 'image/webp', upsert: true });
     expect(calls('merchant_logos', 'upsert')[0][2]).toMatchObject({ domain: 'tesco.com', status: 'found', etag: 'e1', retry_after: null });
-    expect(r.body.logos).toEqual({ found: 1, missing: 0, failed: 0, left: 0, stopped: null });
+    expect(r.body.logos).toEqual({ found: 1, missing: 0, failed: 0, left: 0, stopped: null, why: null });
   });
 
   it('remembers "no logo" for a month, so it is not asked again every sync', async () => {
     script.transactions = [{ data: shops('nobody.com') }];
     mockFetchLogo.mockResolvedValue({ kind: 'missing' });
     const r = await run();
-    const row = calls('merchant_logos', 'upsert')[0][2] as { status: string; retry_after: string };
-    expect(row.status).toBe('missing');
-    expect(row.retry_after).toBe('2027-01-20T12:00:00.000Z');
+    const [row] = calls('merchant_logos', 'upsert')[0][2] as { domain: string; status: string; retry_after: string }[];
+    expect(row).toMatchObject({ domain: 'nobody.com', status: 'missing', retry_after: '2027-01-20T12:00:00.000Z' });
     expect(mockUpload).not.toHaveBeenCalled();
     expect(r.body.logos).toMatchObject({ missing: 1 });
   });
 
   it('counts hiccups and failed saves without remembering them, so they are retried next sync', async () => {
     script.transactions = [{ data: shops('a.com', 'b.com') }];
-    mockFetchLogo.mockResolvedValueOnce({ kind: 'later' }).mockResolvedValueOnce({ kind: 'found', bytes, etag: null });
+    mockFetchLogo.mockResolvedValueOnce({ kind: 'later', why: 'lookup answered 202' }).mockResolvedValueOnce({ kind: 'found', bytes, etag: null });
     mockUpload.mockResolvedValueOnce({ error: { message: 'bucket full' } });
     const r = await run();
-    expect(r.body.logos).toMatchObject({ found: 0, failed: 2 });
+    expect(r.body.logos).toMatchObject({ found: 0, failed: 2, why: 'a.com: lookup answered 202' });
     expect(calls('merchant_logos', 'upsert')).toHaveLength(0);
+    mockFetchLogo.mockResolvedValue({ kind: 'found', bytes, etag: null });
+    mockUpload.mockResolvedValue({ error: { message: 'bucket full' } });
+    expect((await run()).body.logos.why).toBe('a.com: saving failed: bucket full');
+  });
+
+  it('does not remember a run where every shop said "no logo", as that looks like a fault', async () => {
+    script.transactions = [{ data: shops(...Array.from({ length: 12 }, (_, i) => `m${i}.com`)) }];
+    mockFetchLogo.mockResolvedValue({ kind: 'missing' });
+    const r = await run();
+    expect(calls('merchant_logos', 'upsert')).toHaveLength(0);
+    expect(r.body.logos).toMatchObject({ missing: 0, failed: 12, why: 'all 12 lookups said "no logo" and none was found, so none was remembered' });
+  });
+  it('still remembers many "no logo" answers when at least one logo was found', async () => {
+    script.transactions = [{ data: shops(...Array.from({ length: 12 }, (_, i) => `m${i}.com`)) }];
+    mockFetchLogo.mockResolvedValueOnce({ kind: 'found', bytes, etag: null }).mockResolvedValue({ kind: 'missing' });
+    const r = await run();
+    expect(r.body.logos).toMatchObject({ found: 1, missing: 11, failed: 0 });
+    expect(calls('merchant_logos', 'upsert').some((c) => Array.isArray(c[2]) && (c[2] as unknown[]).length === 11)).toBe(true);
   });
 
   it('works through a long history over several syncs, staying under the rate limit', async () => {

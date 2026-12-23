@@ -1,7 +1,8 @@
 // Shop logos: which websites to look up, and how to fetch one from Logo.dev.
 // Logo.dev's API for logos you keep: GET api.logo.dev/v2/brands/logo?domain=…
-// with a secret key (sk_…, only ever in Supabase secrets) returns a short-lived
-// download link and an etag; the image itself is then downloaded from that link.
+// with a secret key (sk_…, only ever in Supabase secrets) returns
+// {"data": {"url", "etag"}}: a short-lived download link and an etag. The image
+// itself is then downloaded from that link.
 // https://www.logo.dev/docs/platform/self-hosting
 
 const API = 'https://api.logo.dev/v2/brands/logo';
@@ -12,6 +13,8 @@ export const MIN_CONFIDENCE = 0.6;
 export const RETRY_MISSING_DAYS = 30;
 /** Logo.dev's free plan allows 100 API requests a minute; stay under it per sync. */
 export const MAX_LOOKUPS_PER_SYNC = 80;
+/** This many "no logo" answers in one run, with none found, looks like a fault rather than a coincidence. */
+export const SUSPICIOUS_MISSES = 10;
 
 export interface LogoRow {
   domain: string;
@@ -49,27 +52,35 @@ export function domainsToLookUp(
 export type LogoResult =
   | { kind: 'found'; bytes: Uint8Array; etag: string | null }
   | { kind: 'missing' }
-  | { kind: 'later' } // still being prepared, or a hiccup: try again next sync
+  | { kind: 'later'; why: string } // still being prepared, or something unexpected: not remembered, tried again next sync
   | { kind: 'stop'; reason: string }; // the key is wrong or the limit is hit: no point asking more
 
-/** Looks one website up and downloads its logo as a small WebP. Never throws. */
+/**
+ * Looks one website up and downloads its logo as a small WebP. Never throws.
+ * Only a plain "not found" counts as "no logo": anything unexpected comes back
+ * as 'later' (with the reason), so a wrong guess about Logo.dev's answers can
+ * never be remembered as "this shop has no logo".
+ */
 export async function fetchLogo(domain: string, secretKey: string): Promise<LogoResult> {
   try {
     const res = await fetch(`${API}?domain=${encodeURIComponent(domain)}`, { headers: { Authorization: `Bearer ${secretKey}`, Accept: 'application/json' } });
     if (res.status === 404) return { kind: 'missing' };
     if (res.status === 401 || res.status === 403) return { kind: 'stop', reason: `Logo.dev refused the key (${res.status}). Check LOGO_DEV_SECRET_KEY.` };
     if (res.status === 429) return { kind: 'stop', reason: 'Logo.dev says slow down (429). The rest will be looked up on the next sync.' };
-    if (res.status !== 200) return { kind: 'later' }; // 202 is "still indexing"
+    if (res.status !== 200) return { kind: 'later', why: `lookup answered ${res.status}` }; // 202 is "still indexing"
+    // The answer is {"data": {"url": "<temporary download link>", "etag": "…"}}.
     const body = await res.json();
-    if (typeof body?.url !== 'string') return { kind: 'missing' };
-    const link = new URL(body.url);
-    if (link.protocol !== 'https:') return { kind: 'later' };
+    const file = body?.data;
+    if (typeof file?.url !== 'string') return { kind: 'later', why: `lookup answer had no data.url (keys: ${Object.keys(body ?? {}).join(',') || 'none'})` };
+    const link = new URL(file.url);
+    if (link.protocol !== 'https:') return { kind: 'later', why: 'download link was not https' };
     link.searchParams.set('format', 'webp');
-    link.searchParams.set('size', '128');
+    link.searchParams.set('size', '256');
     const img = await fetch(link);
-    if (!img.ok) return { kind: 'later' };
-    return { kind: 'found', bytes: new Uint8Array(await img.arrayBuffer()), etag: typeof body.etag === 'string' ? body.etag : null };
-  } catch {
-    return { kind: 'later' };
+    if (!img.ok) return { kind: 'later', why: `download answered ${img.status}` };
+    if (!(img.headers.get('content-type') ?? '').startsWith('image/')) return { kind: 'later', why: 'download was not an image' };
+    return { kind: 'found', bytes: new Uint8Array(await img.arrayBuffer()), etag: typeof file.etag === 'string' ? file.etag : null };
+  } catch (e) {
+    return { kind: 'later', why: e instanceof Error ? e.message : String(e) };
   }
 }
