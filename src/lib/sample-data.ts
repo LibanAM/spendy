@@ -60,6 +60,10 @@ const THIS_MONTH: MonthSeed[] = [
   [0.5, 'acc_amex', 'Argos', -24.99, 'shopping', 'argos.co.uk'],
   [0.7, 'acc_amex', 'IKEA', -64, 'shopping', 'ikea.com'],
   [0.88, 'acc_amex', 'Zara', -36.02, 'shopping', 'zara.com'],
+  // Car £134.40 (no budget): petrol and parking
+  [0.25, 'acc_amex', 'Shell', -62.4, 'car', 'shell.co.uk'],
+  [0.5, 'acc_amex', 'Just Park', -14, 'car', 'justpark.com'],
+  [0.65, 'acc_amex', 'BP', -58, 'car', 'bp.com'],
   // Other £42 (no budget), and a little money in
   [0.45, 'acc_monzo', 'Post Office', -12.4, 'other', 'postoffice.co.uk'],
   [0.65, 'acc_monzo', 'Cash withdrawal', -29.6, 'other'],
