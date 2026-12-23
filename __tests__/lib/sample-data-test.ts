@@ -38,7 +38,7 @@ describe('sample data', () => {
 
     it.each(['2026-12-01', '2026-12-03', '2026-12-15', '2026-12-23', '2026-12-31'])('on %s every everyday category has spending', (today) => {
       const spent = spentBy(today);
-      for (const id of ['groceries', 'eating_out', 'transport', 'entertainment', 'health', 'shopping', 'other', 'bills']) {
+      for (const id of ['groceries', 'eating_out', 'transport', 'entertainment', 'health', 'shopping', 'other', 'bills', 'car']) {
         expect(spent[id]).toBeGreaterThan(0);
       }
     });
