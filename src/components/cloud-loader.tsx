@@ -31,8 +31,8 @@ const SKY_STOPS: readonly (readonly [number, number, number, number])[] = [
   [0.7, 0x3f, 0x8b, 0xe0],
   [1, 0x74, 0xba, 0xf2],
 ];
-// Flat colour behind the sky while it fades in; the native splash (app.json) is still teal.
-const SPLASH = '#12786D';
+// Flat colour behind the sky while it fades in; matches the native splash (app.json).
+const SPLASH = '#1F4FB0';
 const BANDS = 28;
 // Stars as [x, y (fractions of the screen), size, opacity], in the dark top of the sky.
 const STARS = [
