@@ -1,8 +1,8 @@
-// Launch screen: layered clouds rise from the bottom, then gold £ coins push
-// up out of them on speed trails and settle into the app icon's three-coin
-// pattern, floating gently while your month loads. A few small coins keep
-// drifting up out of the clouds. With Reduce Motion on, it stays still.
-// Tap anywhere to skip.
+// Launch screen: layered clouds rise from the bottom of a blue sky that fades
+// to deep space at the top, then gold £ coins push up out of them on speed
+// trails and settle into three spaced-out coins, floating gently while your
+// month loads. A few small coins keep drifting up out of the clouds into the
+// stars. With Reduce Motion on, it stays still. Tap anywhere to skip.
 
 import * as SplashScreen from 'expo-splash-screen';
 import { useEffect, useState } from 'react';
@@ -23,11 +23,23 @@ import { Fonts, Radius } from '@/constants/theme';
 
 const MIN_SHOW_MS = 2400;
 
-// Same teal as the native splash (app.json) and the app icon.
-const SKY_TOP = [0x16, 0x86, 0x7a] as const;
-const SKY_BOTTOM = [0x0a, 0x4f, 0x48] as const;
+// Space-navy at the top, fading down to bright sky blue at the clouds.
+const SKY_STOPS: readonly (readonly [number, number, number, number])[] = [
+  [0, 0x06, 0x0d, 0x30],
+  [0.22, 0x0e, 0x24, 0x68],
+  [0.46, 0x1f, 0x4f, 0xb0],
+  [0.7, 0x3f, 0x8b, 0xe0],
+  [1, 0x74, 0xba, 0xf2],
+];
+// Flat colour behind the sky while it fades in; the native splash (app.json) is still teal.
 const SPLASH = '#12786D';
-const BANDS = 20;
+const BANDS = 28;
+// Stars as [x, y (fractions of the screen), size, opacity], in the dark top of the sky.
+const STARS = [
+  [0.1, 0.073, 3, 0.9], [0.24, 0.036, 2.4, 0.7], [0.36, 0.1, 2.8, 0.8], [0.58, 0.047, 3.4, 0.95], [0.74, 0.09, 2.4, 0.7],
+  [0.87, 0.04, 3, 0.9], [0.92, 0.133, 2.4, 0.6], [0.05, 0.16, 2.4, 0.6], [0.19, 0.14, 2, 0.5], [0.79, 0.173, 2, 0.5],
+  [0.45, 0.026, 2, 0.6], [0.66, 0.14, 2, 0.45], [0.3, 0.185, 2, 0.4], [0.12, 0.237, 2, 0.3], [0.88, 0.242, 2, 0.3],
+] as const;
 
 export function CloudLoader({ ready, onDone }: { ready: boolean; onDone: () => void }) {
   const reduce = useReducedMotion();
@@ -64,9 +76,9 @@ export function CloudLoader({ ready, onDone }: { ready: boolean; onDone: () => v
 
   const barStyle = useAnimatedStyle(() => ({ width: `${progress.value * 100}%` }));
 
-  // Coins sit around the middle-top of the screen, like the icon.
+  // Three coins spread across the upper-middle of the screen so none touch.
   const cx = width / 2;
-  const topY = height * 0.2;
+  const topY = height * 0.178;
   const textTop = height * 0.507;
 
   return (
@@ -76,17 +88,18 @@ export function CloudLoader({ ready, onDone }: { ready: boolean; onDone: () => v
         onPress={() => ready && onDone()}
         accessibilityLabel="Spendy is loading your month. Tap to skip when ready.">
         <Sky />
+        <Stars />
 
-        <CloudLayer width={width} circles={BACK} fill="#8FCBC2" opacity={0.7} rectTop={735} delay={0} drift={7000} still={reduce} />
+        <CloudLayer width={width} circles={BACK} fill="#B5D8F6" opacity={0.75} rectTop={735} delay={0} drift={7000} still={reduce} />
 
         {/* Coins rise from behind the middle and front clouds. */}
-        <RisingCoin left={cx - 92} top={topY + 92} size={66} delay={750} bobDelay={2200} trails={[18, 41]} trailH={[80, 90]} trailW={[7, 8]} tilt={-14} still={reduce} />
+        <RisingCoin left={cx - 143} top={topY + 118} size={64} delay={750} bobDelay={2200} trails={[18, 38]} trailH={[76, 88]} trailW={[7, 8]} tilt={-14} still={reduce} />
         <RisingCoin left={cx - 50} top={topY} size={100} delay={500} bobDelay={1900} trails={[22, 45, 68]} trailH={[120, 135, 120]} trailW={[10, 11, 10]} tilt={0} still={reduce} />
-        <RisingCoin left={cx + 50} top={topY + 72} size={52} delay={1000} bobDelay={2500} trails={[12, 34]} trailH={[70, 80]} trailW={[6, 7]} tilt={16} still={reduce} />
+        <RisingCoin left={cx + 83} top={topY + 86} size={52} delay={1000} bobDelay={2500} trails={[12, 34]} trailH={[70, 80]} trailW={[6, 7]} tilt={16} still={reduce} />
         {!reduce && AMBIENT.map((a, i) => <AmbientCoin key={i} {...a} left={cx + a.dx} top={height * 0.62} />)}
 
-        <CloudLayer width={width} circles={MID} fill="#D7EEEA" opacity={1} rectTop={815} delay={100} drift={8000} still={reduce} />
-        <CloudLayer width={width} circles={FRONT} fill="#F1F8F6" opacity={1} rectTop={900} delay={200} drift={9000} still={reduce} />
+        <CloudLayer width={width} circles={MID} fill="#DCEEFC" opacity={1} rectTop={815} delay={100} drift={8000} still={reduce} />
+        <CloudLayer width={width} circles={FRONT} fill="#F4FAFF" opacity={1} rectTop={900} delay={200} drift={9000} still={reduce} />
 
         <Animated.View entering={reduce ? undefined : FadeIn.delay(1500).duration(700)} style={[styles.textBlock, { top: textTop }]}>
           <Text style={styles.brand}>Spendy</Text>
@@ -100,18 +113,37 @@ export function CloudLoader({ ready, onDone }: { ready: boolean; onDone: () => v
   );
 }
 
-/** Top-to-bottom teal, drawn as thin bands that fade in over the flat splash colour. */
+/** Colour of the sky at t (0 = top, 1 = bottom), blended between the stops. */
+function skyAt(t: number) {
+  let i = 1;
+  while (i < SKY_STOPS.length - 1 && t > SKY_STOPS[i][0]) i++;
+  const [t0, r0, g0, b0] = SKY_STOPS[i - 1];
+  const [t1, r1, g1, b1] = SKY_STOPS[i];
+  const k = (t - t0) / (t1 - t0);
+  const mix = (a: number, b: number) => Math.round(a + (b - a) * k);
+  return `rgb(${mix(r0, r1)},${mix(g0, g1)},${mix(b0, b1)})`;
+}
+
+/** Space-navy to sky blue, drawn as thin bands that fade in over the flat splash colour. */
 function Sky() {
   const { height } = useWindowDimensions();
-  const bands = Array.from({ length: BANDS }, (_, i) => {
-    const t = i / (BANDS - 1);
-    const ch = (k: 0 | 1 | 2) => Math.round(SKY_TOP[k] + (SKY_BOTTOM[k] - SKY_TOP[k]) * t);
-    return `rgb(${ch(0)},${ch(1)},${ch(2)})`;
-  });
+  const bands = Array.from({ length: BANDS }, (_, i) => skyAt((i + 0.5) / BANDS));
   return (
     <Animated.View entering={FadeIn.duration(500)} pointerEvents="none" style={StyleSheet.absoluteFill}>
       {bands.map((col, i) => (
         <View key={i} style={{ height: height / BANDS + 1, backgroundColor: col }} />
+      ))}
+    </Animated.View>
+  );
+}
+
+/** A scatter of tiny stars in the dark top of the sky. */
+function Stars() {
+  const { width, height } = useWindowDimensions();
+  return (
+    <Animated.View entering={FadeIn.duration(800)} pointerEvents="none" style={StyleSheet.absoluteFill}>
+      {STARS.map(([x, y, size, opacity], i) => (
+        <View key={i} style={{ position: 'absolute', left: x * width, top: y * height, width: size, height: size, borderRadius: size / 2, backgroundColor: '#FFFFFF', opacity }} />
       ))}
     </Animated.View>
   );
@@ -198,7 +230,7 @@ function GoldCoin({ size, tilt }: { size: number; tilt: number }) {
     <View
       style={{
         width: size, height: size, borderRadius: size / 2, backgroundColor: '#C98A0B', alignItems: 'center', justifyContent: 'center',
-        transform: [{ rotate: `${tilt}deg` }], shadowColor: '#04302B', shadowOpacity: 0.35, shadowRadius: 8, shadowOffset: { width: 0, height: 6 },
+        transform: [{ rotate: `${tilt}deg` }], shadowColor: '#020A32', shadowOpacity: 0.35, shadowRadius: 8, shadowOffset: { width: 0, height: 6 },
       }}>
       <View style={{ width: inner, height: inner, borderRadius: inner / 2, backgroundColor: '#F2BC45', alignItems: 'center', justifyContent: 'center' }}>
         <View style={{ position: 'absolute', width: ring, height: ring, borderRadius: ring / 2, borderWidth: Math.max(2, size * 0.04), borderColor: 'rgba(201,138,11,0.6)' }} />
@@ -224,7 +256,7 @@ function AmbientCoin({ left, top, size, delay }: { left: number; top: number; si
   }, [t, delay]);
   const style = useAnimatedStyle(() => ({
     opacity: t.value === 0 ? 0 : t.value < 0.15 ? t.value / 0.15 : 1 - (t.value - 0.15) / 0.85,
-    transform: [{ translateY: 40 - t.value * 230 }, { scale: 0.6 + t.value * 0.4 }],
+    transform: [{ translateY: 40 - t.value * 300 }, { scale: 0.6 + t.value * 0.4 }],
   }));
   return <Animated.View pointerEvents="none" style={[styles.ambient, { left, top, width: size, height: size, borderRadius: size / 2 }, style]} />;
 }
@@ -234,7 +266,7 @@ const styles = StyleSheet.create({
   ambient: { position: 'absolute', backgroundColor: '#F2BC45', borderWidth: 2, borderColor: '#C98A0B' },
   textBlock: { position: 'absolute', left: 0, right: 0, alignItems: 'center', gap: 8 },
   brand: { fontFamily: Fonts.numBold, fontSize: 34, color: '#FFFFFF', letterSpacing: -0.5 },
-  title: { fontFamily: Fonts.medium, fontSize: 15, color: '#CDE9E4' },
-  track: { width: 180, height: 6, borderRadius: Radius.pill, overflow: 'hidden', marginTop: 8, backgroundColor: 'rgba(255,255,255,0.22)' },
-  fill: { height: '100%', borderRadius: Radius.pill, backgroundColor: '#5FD3BF' },
+  title: { fontFamily: Fonts.medium, fontSize: 15, color: '#EAF4FF' },
+  track: { width: 180, height: 6, borderRadius: Radius.pill, overflow: 'hidden', marginTop: 8, backgroundColor: 'rgba(255,255,255,0.28)' },
+  fill: { height: '100%', borderRadius: Radius.pill, backgroundColor: '#FFFFFF' },
 });
